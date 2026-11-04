@@ -5,9 +5,7 @@ use std::time;
 
 use tracing::{debug, error, info_span};
 
-use crate::Graph;
-use crate::PrimordialLedger;
-use crate::RuleError;
+use crate::{Graph, PrimordialLedger, RuleError};
 
 pub struct Plan {
     // The IDs of the Rules that are planned.
@@ -46,8 +44,8 @@ impl fmt::Display for PlanningError {
 impl Error for PlanningError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            PlanningError::SourceUnreadable(e) => Some(e),
             PlanningError::Cycle => None,
+            PlanningError::SourceUnreadable(e) => Some(e),
         }
     }
 }
@@ -117,6 +115,8 @@ impl Resolver for TopologicalResolver {
 
             ledger.record_rule(rule_id, &source_checksum);
             queue.push_back((rule_id, is_dirty));
+
+            debug!(id = rule_id, is_dirty = is_dirty, "primordial rule");
         }
 
         // Every Rule is ordered and makes it into the queue. This happens regardless of the mode

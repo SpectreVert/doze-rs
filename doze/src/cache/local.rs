@@ -82,7 +82,7 @@ impl ArtifactStore for LocalCache {
         }
 
         for tag in into {
-            let cached_path = outputs_dir.join(tag.0.trim_start_matches("/")); // @fixme
+            let cached_path = outputs_dir.join(tag.0.trim_start_matches("/")); // @fixme: this breaks with absolute paths.
             let dest = Path::new(&tag.0);
 
             if dest.exists() {
@@ -91,14 +91,14 @@ impl ArtifactStore for LocalCache {
                 if same_file(dest, &cached_path).unwrap_or(false)
                     || same_contents(dest, &cached_path).unwrap_or(false)
                 {
-                    tracing::debug!("fetch=skip");
+                    tracing::debug!(tag = tag.0, "skip");
                     continue;
                 }
                 fs::remove_file(dest).map_err(|e| CacheError::Io(e.to_string()))?;
-                tracing::debug!("remove stale output");
+                tracing::debug!(tag = tag.0, "remove stale output");
             }
             fs::hard_link(&cached_path, dest).map_err(|e| CacheError::Io(e.to_string()))?;
-            tracing::debug!("fetch=cache");
+            tracing::debug!(tag = tag.0, "fetched");
         }
 
         Ok(())

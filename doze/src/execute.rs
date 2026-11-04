@@ -77,14 +77,14 @@ pub fn execute(
             .is_fresh(rule_checksum, &source_checksum)
             .map_err(ExecuteError::Cache)?
         {
+            info!("cached");
             cache
                 .ensure_artifacts(rule_checksum, &source_checksum, &rule.output_tags)
                 .map_err(ExecuteError::Cache)?;
-            info!("cached");
             fetched += 1;
         } else {
+            info!("execute");
             rule.execute(registry).map_err(ExecuteError::Rule)?;
-            info!("created");
             executed += 1;
 
             cache

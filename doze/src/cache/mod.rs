@@ -60,7 +60,7 @@ pub trait PrimordialLedger {
     // Store a Rule in the in-memory ledger.
     fn record_rule(&mut self, rule_checksum: &str, source_checksum: &str);
 
-    // Copy the in-memory ledger into the permanent one.
-    // Clear the in-memory ledger.
+    // Store the in-memory ledger permanently for the next run.
+    // Then clear the in-memory ledger.
     fn flush(&mut self) -> Result<(), CacheError>;
 }

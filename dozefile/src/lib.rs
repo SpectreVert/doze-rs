@@ -9,7 +9,6 @@ pub enum Error {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Dozefile {
     // vars: HashMap<String, String>,
     pub rules: Vec<RuleSpec>,

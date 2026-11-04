@@ -1,5 +1,6 @@
 use doze::{Procedure, ProcedureError, ProcedureRegistration, Rule};
 use std::fs;
+use std::path::Path;
 
 pub struct Copy;
 
@@ -13,8 +14,21 @@ impl Procedure for Copy {
             )));
         }
         for (input, output) in rule.input_tags().iter().zip(rule.output_tags().iter()) {
-            fs::copy(&input.0, &output.0)
-                .map_err(|e| ProcedureError::ExecFailed(format!("copy failed: {e}")))?;
+            // Ensure that the output Path exists.
+            if let Some(parent) = Path::new(&output.0).parent() {
+                fs::create_dir_all(parent).map_err(|e| {
+                    ProcedureError::ExecFailed(format!(
+                        "failed to create output directory {}: {e}",
+                        parent.display()
+                    ))
+                })?;
+            }
+            fs::copy(&input.0, &output.0).map_err(|e| {
+                ProcedureError::ExecFailed(format!(
+                    "copy failed: {e} input={0} output={1}",
+                    input.0, output.0
+                ))
+            })?;
         }
         Ok(())
     }

@@ -4,8 +4,8 @@ use serde::Deserialize;
 
 #[derive(Debug)]
 pub enum Error {
-    Read(String, String),   // path, msg
-    Parse(String),          // parser msg, includes code loc.
+    Read(String, String), // path, msg
+    Parse(String),        // parser msg, includes code loc.
 }
 
 #[derive(Debug, Deserialize)]

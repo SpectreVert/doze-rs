@@ -54,7 +54,11 @@ pub fn execute(
 ) -> Result<ExecutionReport, ExecuteError> {
     let start_time = time::Instant::now();
     let _span = info_span!("execute").entered();
-    debug!(graph_rules_nb = graph.rules.len(), planned_rules_nb = plan.rules.len(), "starting");
+    debug!(
+        graph_rules_nb = graph.rules.len(),
+        planned_rules_nb = plan.rules.len(),
+        "starting"
+    );
 
     let mut executed = 0;
     let mut fetched = 0;

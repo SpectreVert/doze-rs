@@ -4,9 +4,9 @@ use std::path::Path;
 
 use clap::{Parser, Subcommand};
 
-use doze::{execute, LocalCache, ResolveMode, Resolver, Registry, TopologicalResolver};
-use dozefile::yaml::{from_path, build_graph};
+use doze::{execute, LocalCache, Registry, ResolveMode, Resolver, TopologicalResolver};
 use doze_procedures_utils as _;
+use dozefile::yaml::{build_graph, from_path};
 
 #[derive(Parser)]
 #[command(version, about, long_about = None)]

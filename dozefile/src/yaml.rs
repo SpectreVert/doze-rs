@@ -19,14 +19,16 @@ pub fn build_graph(mut dozefile: Dozefile, registry: &Registry) -> Result<Graph,
     let mut graph = Graph::new();
 
     for rule_spec in dozefile.rules.drain(..) {
-        graph.add_rule(
-            rule_spec.inputs,
-            rule_spec.outputs,
-            rule_spec.input_dir,
-            rule_spec.output_dir,
-            ProcedureId(rule_spec.proc_id),
-            registry,
-        ).unwrap();
+        graph
+            .add_rule(
+                rule_spec.inputs,
+                rule_spec.outputs,
+                rule_spec.input_dir,
+                rule_spec.output_dir,
+                ProcedureId(rule_spec.proc_id),
+                registry,
+            )
+            .unwrap();
     }
 
     Ok(graph)

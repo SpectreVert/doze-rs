@@ -73,7 +73,7 @@ impl ArtifactStore for LocalCache {
         source_checksum: &str,
         into: &[ArtifactTag],
     ) -> Result<(), CacheError> {
-        let _span = tracing::debug_span!("ensure").entered();
+        let _span = tracing::debug_span!("ensure:local").entered();
         let outputs_dir = self.outputs_dir(rule_checksum, source_checksum);
         if !outputs_dir.exists() {
             return Err(CacheError::NotFound(format!(
@@ -91,14 +91,14 @@ impl ArtifactStore for LocalCache {
                 if same_file(dest, &cached_path).unwrap_or(false)
                     || same_contents(dest, &cached_path).unwrap_or(false)
                 {
-                    tracing::debug!(tag = tag.0, "skip");
+                    tracing::debug!(action = "skip", tag = tag.0);
                     continue;
                 }
                 fs::remove_file(dest).map_err(|e| CacheError::Io(e.to_string()))?;
-                tracing::debug!(tag = tag.0, "remove stale output");
+                tracing::debug!(action = "remove", tag = tag.0);
             }
             fs::hard_link(&cached_path, dest).map_err(|e| CacheError::Io(e.to_string()))?;
-            tracing::debug!(tag = tag.0, "fetched");
+            tracing::debug!(action = "fetch", tag = tag.0);
         }
 
         Ok(())

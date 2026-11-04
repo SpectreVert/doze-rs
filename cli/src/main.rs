@@ -39,7 +39,7 @@ fn main() {
                 .resolve(ResolveMode::Terse, &graph, &mut cache)
                 .unwrap();
 
-            let _report = execute(&plan, &mut graph, &registry, &mut cache);
+            let _report = execute(&plan, &mut graph, &registry, &mut cache).unwrap();
         }
     }
 }

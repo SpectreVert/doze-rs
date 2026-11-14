@@ -1,12 +1,16 @@
 use std::collections::HashMap;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
+use std::mem::MaybeUninit;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
+use rustix::io::Errno;
+use rustix::fs::inotify::{self, CreateFlags, Reader, ReadFlags, WatchFlags};
 
 use doze::ArtifactTag;
+use doze::watch::{Changes, Watchable};
 
 /// Watches the parent directory of a set of Artifacts from a single Dozefile.
 pub struct InotifyWatch {
@@ -55,5 +59,41 @@ impl InotifyWatch {
 impl AsFd for InotifyWatch {
     fn as_fd(&self) -> BorrowedFd<'_> {
         self.fd.as_fd()
+    }
+}
+
+impl Watchable for InotifyWatch {
+    /// Record each Artifact that may have changed.
+    fn drain(&mut self, out: &mut Changes) -> io::Result<()> {
+        let mut buf = [MaybeUninit::<u8>::uninit(); 4096];
+        let mut iter = Reader::new(&self.fd, &mut buf);
+
+        loop {
+            let entry = match iter.next() {
+                Err(Errno::WOULDBLOCK) => return Ok(()),
+                Err(e) => return Err(e.into()),
+                Ok(entry) => entry,
+            };
+
+            let flags = entry.events();
+            if flags.intersects(ReadFlags::DELETE_SELF | ReadFlags::MOVE_SELF | ReadFlags::QUEUE_OVERFLOW | ReadFlags::UNMOUNT) {
+                // The set is invalidated. This is how the sentinel returns Unknown.
+                out.invalidate();
+                continue;
+            }
+
+            if flags.contains(ReadFlags::IGNORED) {
+                // The kernel dropped this watch.
+                self.watches.remove(&entry.wd());
+                continue;
+            }
+
+            // Finding the tag from the event entry and the watches set.
+            let Some(names) = self.watches.get(&entry.wd())  else { continue; };
+            let Some(name) = entry.file_name() else { continue; };
+            if let Some(tag) = names.get(OsStr::from_bytes(name.to_bytes())) {
+                out.mark(tag.clone());
+            }
+        }
     }
 }

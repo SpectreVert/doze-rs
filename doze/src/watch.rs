@@ -4,7 +4,7 @@ use std::os::fd::AsFd;
 
 use crate::ArtifactTag;
 
-/// What a source of file-changes knows at a given moment.
+/// What a source of file-changes (a Watchchable) knows at a given moment.
 #[derive(Debug)]
 pub enum Changes {
     /// Artifacts that have may have been mutated.

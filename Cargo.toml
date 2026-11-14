@@ -1,3 +1,12 @@
 [workspace]
-members = ["cli", "doze", "dozefile", "procedures/utils"]
+members = [
+    # Core crates.
+    "cli",
+    "doze",
+    "dozefile",
+    "sentinel",
+    # Official procedure crates.
+    "procedures/utils"
+    # Custom procedures go under this line.
+]
 resolver = "3"

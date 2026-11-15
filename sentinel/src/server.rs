@@ -7,7 +7,7 @@ use rustix::event::epoll::{self, CreateFlags, EventData, EventFlags};
 
 use doze::watch::{Changes, Watchable};
 
-const LISTENER_SOCKET: u64 = u64::MAX;
+const LISTENER_TOKEN: u64 = u64::MAX;
 
 /// The sentinel keeps one Session per Dozefile under watch.
 struct Session {
@@ -52,10 +52,56 @@ impl Server {
         epoll::add(
             &epoll_fd,
             listener.as_fd(),
-            EventData::new_u64(LISTENER_SOCKET),
+            EventData::new_u64(LISTENER_TOKEN),
             EventFlags::IN,
         )?;
 
         Ok(Self { epoll_fd, listener, sessions: Vec::new() })
+    }
+
+    pub fn run(&mut self) -> io::Result<()> {
+        let mut events: Vec<epoll::Event> = Vec::with_capacity(64);
+
+        loop {
+            match epoll::wait(&self.epoll_fd, &mut events, None) { // Timeout is None.
+                Ok(_) => { /* _ is here the count (usize) of returned events */ }
+                Err(rustix::io::Errno::INTR) => continue,
+                Err(e) => return Err(e.into()),
+            }
+
+            for event in &events {
+                // `Event` is packed so we can copy instead of borrowing.
+                let token = event.data.u64();
+                let flags = event.flags;
+
+                // Special path: listener socket readable.
+                if token == LISTENER_TOKEN {
+                    match self.listener.accept() {
+                        Ok((stream, _)) => { /* _ is here the SocketAddr of the peer. Could be useful later. */
+                            // If handle_client() returns `true`, a Shutdown of the sentinel has been requested (or is inevitable).
+                            if self.handle_client(stream)? {
+                                return Ok(())
+                            }
+                        }
+                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+                        Err(e) => return Err(e),
+                    }
+                    continue;
+                }
+
+                // The rest of the path now handles Session's watchable readable events.
+                let Some(session) = self.sessions.get_mut(token as usize) else {
+                    /* @log(warn): epoll event for unknown session */
+                    continue;
+                };
+                if flags.intersects(EventFlags::ERR | EventFlags::HUP) {
+                    session.changes.invalidate();
+                }
+                if let Err(e) = session.watchable.drain(&mut session.changes) {
+                    /* @log(warn): error=e, drain failed */
+                    session.changes.invalidate();
+                }
+            }
+        }
     }
 }

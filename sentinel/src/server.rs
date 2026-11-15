@@ -1,13 +1,18 @@
 use std::collections::{HashMap, HashSet};
 use std::io;
+use std::io::{BufRead, Write};
 use std::os::fd::{AsFd, OwnedFd};
-use std::os::unix::net::UnixListener;
+use std::os::unix::net;
 use std::path::{Path, PathBuf};
+use std::time;
 
+use rustix::buffer::spare_capacity;
 use rustix::event::epoll::{self, CreateFlags, EventData, EventFlags};
 
 use doze::ArtifactTag;
 use doze::watch::{Changes, Watchable};
+
+use crate::protocol::{Request, Response};
 
 const LISTENER_TOKEN: u64 = u64::MAX;
 
@@ -17,6 +22,7 @@ struct Session {
     /// whenever the epoll event loop receives a readable event for it.
     watchable: Box<dyn Watchable>,
     /// Counter of Sync since the start.
+    /// Used to identify out-of-sync Commits whenever they are requested.
     generation: u64,
     /// Changes since the last Commit that are waiting to be Sync'ed with
     /// the client, filled up by the Watchable thru `drain()`.
@@ -34,7 +40,7 @@ pub struct Sentinel {
     /// For now only support Linux through Epoll.
     epoll_fd: OwnedFd,
     /// The listening socket that the client connects to.
-    listener: UnixListener,
+    listener: net::UnixListener,
     /// The Sessions are pushed on this vector.
     /// The index of a Session is used as its Epoll token.
     sessions: Vec<Session>,
@@ -55,7 +61,7 @@ impl Sentinel {
             Err(e) => return Err(e),
         }
 
-        let listener = UnixListener::bind(socket_path)?;
+        let listener = net::UnixListener::bind(socket_path)?;
         listener.set_nonblocking(true)?;
 
         let epoll_fd = epoll::create(CreateFlags::CLOEXEC)?;
@@ -73,7 +79,8 @@ impl Sentinel {
         let mut events: Vec<epoll::Event> = Vec::with_capacity(64);
 
         loop {
-            match epoll::wait(&self.epoll_fd, &mut events, None) { // Timeout is None.
+            events.clear();
+            match epoll::wait(&self.epoll_fd, spare_capacity(&mut events), None) { // Timeout is None.
                 Ok(_) => { /* _ is here the count (usize) of returned events */ }
                 Err(rustix::io::Errno::INTR) => continue,
                 Err(e) => return Err(e.into()),
@@ -107,11 +114,41 @@ impl Sentinel {
                 if flags.intersects(EventFlags::ERR | EventFlags::HUP) {
                     session.changes.invalidate();
                 }
-                if let Err(e) = session.watchable.drain(&mut session.changes) {
-                    /* @log(warn): error=e, drain failed */
+                if let Err(_e) = session.watchable.drain(&mut session.changes) {
+                    /* @log(warn): error=_e, drain failed */
                     session.changes.invalidate();
                 }
             }
         }
+    }
+
+    fn handle_client(&mut self, stream: net::UnixStream) -> io::Result<bool> {
+        // Accepted sockets are blocking.
+        // Max timeout 2 secs.
+        let mut line = String::new();
+        let mut reader = io::BufReader::new(&stream);
+        let _ = stream.set_read_timeout(Some(time::Duration::from_secs(2)));
+        let _ = stream.set_write_timeout(Some(time::Duration::from_secs(2)));
+
+        let (response, shutdown) = match reader.read_line(&mut line) {
+            Err(e) => (Response::Error(format!("read: {e}")), false),
+            Ok(0) => (Response::Error("empty request".into()), false),
+            Ok(_) => match serde_json::from_str::<Request>(&line) {
+                Err(e) => (Response::Error(format!("malformed request: {e}")), false),
+                Ok(Request::Sync { dozefile_path, tags }) => (self.sync(dozefile_path, tags)?, false),
+                Ok(Request::Commit { dozefile_path, generation }) => (self.commit(&dozefile_path, generation)?, false),
+                Ok(Request::Shutdown) => (Response::Ok, true),
+            },
+        };
+
+        let mut stream = &stream;
+        if let Err(_e) = serde_json::to_writer(&mut stream, &response)
+            .map_err(io::Error::from)
+            .and_then(|()| stream.write_all(b"\n"))
+        {
+            // @log(warn) failed to deliver answer
+        }
+
+        Ok(shutdown)
     }
 }

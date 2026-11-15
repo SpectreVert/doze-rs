@@ -38,7 +38,7 @@ impl InotifyWatch {
         .union(WatchFlags::MODIFY)
         .union(WatchFlags::MOVE_SELF) // directory moved
         .union(WatchFlags::MOVE) // MOVE_TO | MOVE_FROM
-        .union(WatchFlags::ONLYDIR);
+        .union(WatchFlags::ONLYDIR); // error if not a path to dir
 }
 
 impl AsFd for InotifyWatch {
@@ -66,14 +66,12 @@ impl Watchable for InotifyWatch {
                 out.invalidate();
                 continue;
             }
-
             if flags.contains(ReadFlags::IGNORED) {
                 // The kernel dropped this watch.
                 self.watches.remove(&entry.wd());
                 continue;
             }
 
-            // Finding the tag from the event entry and the watches set.
             let Some(names) = self.watches.get(&entry.wd())  else { continue; };
             let Some(name) = entry.file_name() else { continue; };
             if let Some(tag) = names.get(OsStr::from_bytes(name.to_bytes())) {
@@ -97,7 +95,7 @@ impl Watchable for InotifyWatch {
 
     fn unwatch(&mut self, tag: &ArtifactTag) -> io::Result<()> {
         // Find the directory that carries this Artifact.
-        // None means not watched.
+        // None = watched.
         // @speed
         let Some(wd) = self
             .watches
@@ -108,7 +106,7 @@ impl Watchable for InotifyWatch {
             return Ok(())
         };
 
-        let names = self.watches.get_mut(&wd).expect("wd found above");
+        let names = self.watches.get_mut(&wd).expect("inotify: watch descriptor found above");
         names.retain(|_, t| t != tag);
 
         // If this was the last Artifact watched in that directory, release the kernel watch too.

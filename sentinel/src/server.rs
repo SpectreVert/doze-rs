@@ -1,10 +1,12 @@
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixListener;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rustix::event::epoll::{self, CreateFlags, EventData, EventFlags};
 
+use doze::ArtifactTag;
 use doze::watch::{Changes, Watchable};
 
 const LISTENER_TOKEN: u64 = u64::MAX;
@@ -14,25 +16,33 @@ struct Session {
     /// The Watchable object to which the Session is bound. It is drained
     /// whenever the epoll event loop receives a readable event for it.
     watchable: Box<dyn Watchable>,
-    /// The list of changes from the Watchable since the last Commit.
-    changes: Changes,
-    /// The changes generational counter. Bumped on every Sync request.
+    /// Counter of Sync since the start.
     generation: u64,
-    /// What was handed out on the last Sync. None once committed.
-    /// `Unknown` means the Sync answered Unknown, so Commit resets `changes` to empty.
+    /// Changes since the last Commit that are waiting to be Sync'ed with
+    /// the client, filled up by the Watchable thru `drain()`.
+    changes: Changes,
+    /// Changes that have been Sync'ed with the client and are waiting for Commit.
+    /// Can be `Unknown` if the changes were lost.
     snapshot: Option<Changes>,
+    /// Artifacts being watched in this Session. Updated as the Dozefile evolves.
+    watched: HashSet<ArtifactTag>,
 }
 
-pub struct Server {
+/// A blocking, resource monitoring job.
+/// Communicates with the doze client through a Unix socket.
+pub struct Sentinel {
     /// For now only support Linux through Epoll.
     epoll_fd: OwnedFd,
     /// The listening socket that the client connects to.
     listener: UnixListener,
-    /// Index is used as the Epoll token/cookie. Sessions are never removed (?)
+    /// The Sessions are pushed on this vector.
+    /// The index of a Session is used as its Epoll token.
     sessions: Vec<Session>,
+    /// Maps Dozefile to their Session epoll token.
+    session_indices: HashMap<PathBuf, usize>,
 }
 
-impl Server {
+impl Sentinel {
     /// Removes stale socket file from a bad shutdown, then prepares the sentinel:
     /// binds to socket, creates the Epoll instance and registers the listener socket.
     pub fn new(socket_path: &Path) -> io::Result<Self> {
@@ -56,7 +66,7 @@ impl Server {
             EventFlags::IN,
         )?;
 
-        Ok(Self { epoll_fd, listener, sessions: Vec::new() })
+        Ok(Self { epoll_fd, listener, sessions: Vec::new(), session_indices: HashMap::new() })
     }
 
     pub fn run(&mut self) -> io::Result<()> {

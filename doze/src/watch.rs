@@ -33,10 +33,16 @@ impl Changes {
     }
 }
 
-/// A source of file-changes that exposes a non-blocking fd for epoll.
-///
-/// @contract When the fd is readable, `drain` reads until `WouldBlock`
-/// and merges what it learned into `out`. It must never block.
+/// A source of file-changes that exposes a non-blocking fd to wait on.
 pub trait Watchable: AsFd + Send {
+    /// Called when the fd is readable. Reads until WouldBlock. Must not block.
     fn drain(&mut self, out: &mut Changes) -> io::Result<()>;
+
+    /// Start monitoring changes to Artifact.
+    /// @robustness Should be idempotent.
+    fn watch(&mut self, tag: ArtifactTag) -> io::Result<()>;
+
+    /// Stop monitoring changes to Artifact.
+    /// @robustness Should be no-op if not monitored.
+    fn unwatch(&mut self, tag: &ArtifactTag) -> io::Result<()>;
 }

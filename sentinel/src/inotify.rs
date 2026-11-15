@@ -30,21 +30,6 @@ impl InotifyWatch {
         Ok(Self { fd, root, watches: HashMap::new() })
     }
 
-    /// Start reporting changes to the Artifact.
-    /// Idempotent.
-    pub fn watch(&mut self, tag: ArtifactTag) -> io::Result<()> {
-        let full_path = self.root.join(&tag.0);
-        let dir = full_path.parent().unwrap_or(Path::new("."));
-        let name = full_path.file_name().ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidInput, format!("tag has no file name: {}", tag.0))
-        })?;
-
-        let wd = inotify::add_watch(&self.fd, dir, Self::FLAGS)?;
-        self.watches.entry(wd).or_default().insert(name.to_owned(), tag);
-
-        Ok(())
-    }
-
     const FLAGS: WatchFlags = WatchFlags::ATTRIB
         .union(WatchFlags::CLOSE_WRITE)
         .union(WatchFlags::CREATE)
@@ -95,5 +80,43 @@ impl Watchable for InotifyWatch {
                 out.mark(tag.clone());
             }
         }
+    }
+
+    fn watch(&mut self, tag: ArtifactTag) -> io::Result<()> {
+        let full_path = self.root.join(&tag.0);
+        let dir = full_path.parent().unwrap_or(Path::new("."));
+        let name = full_path.file_name().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, format!("tag has no file name: {}", tag.0))
+        })?;
+
+        let wd = inotify::add_watch(&self.fd, dir, Self::FLAGS)?;
+        self.watches.entry(wd).or_default().insert(name.to_owned(), tag);
+
+        Ok(())
+    }
+
+    fn unwatch(&mut self, tag: &ArtifactTag) -> io::Result<()> {
+        // Find the directory that carries this Artifact.
+        // None means not watched.
+        // @speed
+        let Some(wd) = self
+            .watches
+            .iter()
+            .find(|(_, names)| names.values().any(|t| t == tag))
+            .map(|(wd, _)| *wd)
+        else {
+            return Ok(())
+        };
+
+        let names = self.watches.get_mut(&wd).expect("wd found above");
+        names.retain(|_, t| t != tag);
+
+        // If this was the last Artifact watched in that directory, release the kernel watch too.
+        if names.is_empty() {
+            self.watches.remove(&wd);
+            inotify::remove_watch(&self.fd, wd)?;
+        }
+
+        Ok(())
     }
 }

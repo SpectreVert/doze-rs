@@ -31,6 +31,21 @@ impl Changes {
     pub fn invalidate(&mut self) {
         *self = Changes::Unknown;
     }
+
+    /// Fold another set of Changes into this one.
+    /// Unknown absorbs this set.
+    pub fn merge(&mut self, other: Changes) {
+        match other {
+            Changes::Known(rest) => {
+                // This syntax is confusing to me still, but this basically is
+                // a `match self { }` with just one branch.
+                if let Changes::Known(set) = self {
+                    set.extend(rest);
+                }
+            }
+            Changes::Unknown => self.invalidate(),
+        }
+    }
 }
 
 /// A source of file-changes that exposes a non-blocking fd to wait on.

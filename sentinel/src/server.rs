@@ -12,6 +12,7 @@ use rustix::event::epoll::{self, CreateFlags, EventData, EventFlags};
 use doze::ArtifactTag;
 use doze::watch::{Changes, Watchable};
 
+use crate::inotify::InotifyWatch;
 use crate::protocol::{Request, Response};
 
 const LISTENER_TOKEN: u64 = u64::MAX;
@@ -71,6 +72,7 @@ impl Sentinel {
             EventData::new_u64(LISTENER_TOKEN),
             EventFlags::IN,
         )?;
+
 
         Ok(Self { epoll_fd, listener, sessions: Vec::new(), session_indices: HashMap::new() })
     }
@@ -144,11 +146,97 @@ impl Sentinel {
         let mut stream = &stream;
         if let Err(_e) = serde_json::to_writer(&mut stream, &response)
             .map_err(io::Error::from)
-            .and_then(|()| stream.write_all(b"\n"))
+            .and_then(|_| stream.write_all(b"\n"))
         {
             // @log(warn) failed to deliver answer
         }
 
         Ok(shutdown)
+    }
+
+    /// Registers or updates the Session for a Dozefile and hands out to the client
+    /// every Artifact that may have changed since the last Commit.
+    /// We have to return an io::Result because `epoll::add` could fail, but otherwise we
+    /// always return `Ok(Response)`.
+    fn sync(&mut self, dozefile_path: PathBuf, tags: Vec<String>) -> io::Result<Response> {
+        let requested_tags: HashSet<ArtifactTag> = tags.into_iter().map(ArtifactTag).collect();
+
+        // Mandatory as per protocol.
+        if !dozefile_path.is_absolute() {
+            return Ok(Response::Error(format!("Dozefile is not absolute: {}", dozefile_path.display())));
+        }
+
+        // Find the index of the current session, if it exists. Otherwise initialize one.
+        let index = match self.session_indices.get(&dozefile_path) {
+            Some(&index) => index,
+            None => {
+                let Some(root) = dozefile_path.parent() else {
+                    return Ok(Response::Error(format!("Dozefile has no parent directory: {}", dozefile_path.display())));
+                };
+                // @extend For now we hardcode the one kind of Watchable we have, Inotify.
+                // In the future, we of course want to support customizing which Watchable is used on a per-Artifact basis.
+                // The Watchables are always hard-linked to doze and there would be some kind of attribute in the Dozefile
+                // to chose which Watchable to use for each Artifact (Inotify, webhook-style socket, etc.)
+                // That should enable us to support watching remote repositories (like Git).
+                let watchable = match InotifyWatch::new(root.to_path_buf()) {
+                    Ok(w) => w,
+                    Err(e) => return Ok(Response::Error(format!("InotifyWatch setup failed: {e}"))),
+                };
+
+                // There are no existing Sessions for that Dozefile, create one and assign it an epoll token.
+                let index = self.sessions.len();
+                epoll::add(&self.epoll_fd, watchable.as_fd(), EventData::new_u64(index as u64), EventFlags::IN)?;
+
+                self.sessions.push(Session {
+                    watchable: Box::new(watchable),
+                    generation: 0,
+                    changes: Changes::Unknown,
+                    snapshot: None,
+                    watched: HashSet::new(), // we will update the watched set below, so we can leave this empty for now.
+                });
+                self.session_indices.insert(dozefile_path, index);
+
+                index
+            }
+        };
+
+        // We have the index of the Session, we can now set or update the watched Artifacts set.
+        let session = &mut self.sessions[index];
+
+        for tag in session.watched.difference(&requested_tags) {
+            if let Err(_e) = session.watchable.unwatch(tag) {
+                // @log: unwatch failed for Artifact. Nothing can be done until next Sync retry.
+            }
+        }
+        for tag in requested_tags.difference(&session.watched) {
+            match session.watchable.watch(tag.clone()) {
+                Ok(()) => session.changes.mark(tag.clone()), // Watch on a new Artifact, report it as changed.
+                Err(e) => return Ok(Response::Error(format!("InotifyWatch failed to register Artifact {}: {e}", tag.0))),
+            }
+        }
+        session.watched = requested_tags;
+
+        // We updated the watch set, but we might still have changes from the last build that were
+        // never committed by the client. Report them again to avoid losing them.
+        if let Some(uncommitted) = session.snapshot.take() {
+            session.changes.merge(uncommitted);
+        }
+
+        // Do the synchonization cycle:
+        //  - Bump generation count for this Session.
+        //  - Move the changes list to snapshot.
+        //  - Set changes to empty.
+        session.generation += 1;
+        let taken_changes = std::mem::replace(&mut session.changes, Changes::empty());
+        let response = match &taken_changes {
+            Changes::Known(set) => Response::Known {
+                generation: session.generation,
+                changed: set.iter().map(|tag| tag.0.clone()).collect(),
+            },
+            Changes::Unknown => Response::Unknown { generation: session.generation },
+        };
+        session.snapshot = Some(taken_changes);
+
+        Ok(response)
     }
 }

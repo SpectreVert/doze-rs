@@ -138,7 +138,7 @@ impl Sentinel {
             Ok(_) => match serde_json::from_str::<Request>(&line) {
                 Err(e) => (Response::Error(format!("malformed request: {e}")), false),
                 Ok(Request::Sync { dozefile_path, tags }) => (self.sync(dozefile_path, tags)?, false),
-                Ok(Request::Commit { dozefile_path, generation }) => (self.commit(&dozefile_path, generation)?, false),
+                Ok(Request::Commit { dozefile_path, generation }) => (self.commit(&dozefile_path, generation), false),
                 Ok(Request::Shutdown) => (Response::Ok, true),
             },
         };
@@ -238,5 +238,25 @@ impl Sentinel {
         session.snapshot = Some(taken_changes);
 
         Ok(response)
+    }
+
+    /// Commit is requested by the client once they've ran their build and committed the ledger to permanent storage.
+    /// When there aren't any Session errors, we can drop snapshot as we are guaranteed that the build went through.
+    fn commit(&mut self, dozefile_path: &Path, generation: u64) -> Response {
+        let Some(&index) = self.session_indices.get(dozefile_path) else {
+            return Response::Error(format!("Commit requested for unknown Dozefile: {}", dozefile_path.display()));
+        };
+        let session = &mut self.sessions[index];
+
+        if session.snapshot.is_none() {
+            return Response::Error(format!("Commit requested without a pending Sync, generation {generation}"));
+        }
+        if generation != session.generation {
+            return Response::Error(format!(
+                "Stale Commit requested: {generation} requested, {} is the current generation", session.generation));
+        }
+
+        session.snapshot = None;
+        Response::Ok
     }
 }

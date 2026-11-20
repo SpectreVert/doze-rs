@@ -130,6 +130,14 @@ impl Graph {
         self.rules.insert(checksum.clone(), rule);
         Ok(checksum)
     }
+
+    /// Get the Artifacts of a Dozefile that don't have a creator rule.
+    pub fn primordial_artifacts(&self) -> impl Iterator<Item = &ArtifactTag> {
+        self.artifacts
+            .values()
+            .filter(|a| a.creator.is_none())
+            .map(|a| &a.tag)
+    }
 }
 
 impl Default for Graph {

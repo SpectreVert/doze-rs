@@ -123,7 +123,7 @@ impl Resolver for TopologicalResolver {
                     let checksum = rule
                         .source_checksum()
                         .map_err(PlanningError::SourceUnreadable)?;
-                    let is_dirty = !ledger.was_rule_in_last_run(rule_id, &source_checksum)
+                    let is_dirty = !ledger.was_rule_in_last_run(rule_id, &checksum)
                         || matches!(mode, ResolveMode::Full);
                     (checksum, is_dirty)
                 }

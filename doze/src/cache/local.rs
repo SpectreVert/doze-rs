@@ -127,6 +127,19 @@ fn same_contents(a: &Path, b: &Path) -> std::io::Result<bool> {
 }
 
 impl PrimordialLedger for LocalCache {
+    fn get_last_source_checksum(&self, rule_checksum: &str) -> Option<String> {
+        let prefix = format!("{rule_checksum}_");
+        fs::read_dir(self.last_run_dir())
+            .ok()?
+            .filter_map(Result::ok)
+            .find_map(|entry| {
+                entry.file_name()
+                    .to_str()?
+                    .strip_prefix(&prefix)
+                    .map(str::to_owned)
+            })
+    }
+
     fn was_rule_in_last_run(&self, rule_checksum: &str, source_checksum: &str) -> bool {
         self.last_run_dir()
             .join(Self::key(rule_checksum, source_checksum))

@@ -54,6 +54,10 @@ pub trait ArtifactStore {
 // recorded `doze` run. During a run, it stores the Rules in-memory, and at the end it writes them
 // to the disk permanently.
 pub trait PrimordialLedger {
+
+    // Needed for the Resolver to get a skipped rule's checksum back without recomputing it.
+    fn get_last_source_checksum(&self, rule_checksum: &str) -> Option<String>;
+
     // Return true if the Rule is stored in the permanent ledger.
     fn was_rule_in_last_run(&self, rule_checksum: &str, source_checksum: &str) -> bool;
 

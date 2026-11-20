@@ -1,45 +1,75 @@
 mod log;
+mod run;
+mod sentinel;
 
-use std::path::Path;
+use run::RunError;
+use sentinel::SentinelError;
+
+use std::process::ExitCode;
+use std::fmt;
 
 use clap::{Parser, Subcommand};
 
-use doze::{execute, LocalCache, Registry, ResolveMode, Resolver, TopologicalResolver};
-use doze_procedures_utils as _;
-use dozefile::yaml::{build_graph, from_path};
+#[derive(Debug)]
+enum Error {
+    Run(run::RunError),
+    Sentinel(sentinel::SentinelError),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::Run(e) => write!(f, "build error: {e}"),
+            Error::Sentinel(e) => write!(f, "sentinel error: {e}"),
+        }
+    }
+}
+
+impl From<RunError> for Error { fn from(e: RunError) -> Self { Error::Run(e) } }
+impl From<SentinelError> for Error { fn from(e: SentinelError) -> Self { Error::Sentinel(e) } }
 
 #[derive(Parser)]
 #[command(version, about, long_about = None)]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: DozeCmd,
 }
 
 #[derive(Subcommand, Debug)]
-enum Command {
+enum DozeCmd {
     Run,
+    Sentinel {
+        #[command(subcommand)]
+        command: SentinelCmd,
+    },
 }
 
-fn main() {
-    let args = Cli::parse();
+#[derive(Subcommand, Debug)]
+enum SentinelCmd {
+    Start,
+    Stop,
+    Serve,
+}
 
-    match args.command {
-        Command::Run => {
-            let _guard = log::init();
-            tracing::debug!("cmd [run]");
-
-            let resolver = TopologicalResolver {};
-            let registry = Registry::with_builtins();
-
-            let dozefile = from_path(Path::new("Dozefile.yaml")).unwrap();
-            let mut graph = build_graph(dozefile, &registry).unwrap();
-
-            let mut cache = LocalCache::new(".doze").unwrap();
-            let plan = resolver
-                .resolve(ResolveMode::Terse, &graph, &mut cache)
-                .unwrap();
-
-            let _report = execute(&plan, &mut graph, &registry, &mut cache).unwrap();
-        }
+fn dispatch(command: DozeCmd) -> Result<(), Error> {
+    match command {
+        DozeCmd::Run => run::run()?,
+        DozeCmd::Sentinel { command: SentinelCmd::Start } => sentinel::start()?,
+        DozeCmd::Sentinel { command: SentinelCmd::Stop } => todo!() /* sentinel::stop()?, */,
+        DozeCmd::Sentinel { command: SentinelCmd::Serve } => sentinel::serve()?,
     }
+
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    let args = Cli::parse();
+    let _guard = log::init();
+
+    if let Err(e) = dispatch(args.command) {
+        tracing::error!("{e}");
+        eprintln!("doze: {e}");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
 }

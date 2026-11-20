@@ -244,6 +244,7 @@ dependencies = [
  "doze",
  "doze-procedures-utils",
  "dozefile",
+ "sentinel",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",

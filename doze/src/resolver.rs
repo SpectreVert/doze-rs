@@ -1,11 +1,11 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::error::Error;
 use std::fmt;
 use std::time;
 
 use tracing::{debug, error, info_span};
 
-use crate::{Graph, PrimordialLedger, RuleError};
+use crate::{ ArtifactTag, Graph, PrimordialLedger, RuleError};
 
 pub struct Plan {
     // The IDs of the Rules that are planned.
@@ -51,8 +51,12 @@ impl Error for PlanningError {
 }
 
 pub enum ResolveMode {
-    Terse,
+    /// Check all of the Artifacts to schedule corresponding Rules if they are outdated.
     Full,
+    /// Only check the hinted Artifacts and re-run only the related Rules.
+    Hinted(HashSet<ArtifactTag>),
+    /// Only check the Artifacts that have no creator Rule.
+    Terse,
 }
 
 pub trait Resolver {
@@ -104,14 +108,26 @@ impl Resolver for TopologicalResolver {
                 continue;
             }
 
-            // This is a primordial Rule, add it to the queue (it is by definition ready for ordering).
-            // Register it in the ledger so that next run we know immediately if it is dirty or not.
-            let source_checksum = rule
-                .source_checksum()
-                .map_err(PlanningError::SourceUnreadable)?;
+            // With a hint, a primordial Rule whose inputs didn't change reuses the checksum of the last recorded run,
+            // instead of hashing its sources again.
+            let reused_checksum = match &mode {
+                ResolveMode::Hinted(changed) if !rule.input_tags.iter().any(|tag| changed.contains(tag)) => {
+                    ledger.get_last_source_checksum(rule_id)
+                }
+                _ => None,
+            };
 
-            let is_dirty = !ledger.was_rule_in_last_run(rule_id, &source_checksum)
-                || matches!(mode, ResolveMode::Full);
+            let (source_checksum, is_dirty) = match reused_checksum {
+                Some(checksum) => (checksum, false),
+                None => {
+                    let checksum = rule
+                        .source_checksum()
+                        .map_err(PlanningError::SourceUnreadable)?;
+                    let is_dirty = !ledger.was_rule_in_last_run(rule_id, &source_checksum)
+                        || matches!(mode, ResolveMode::Full);
+                    (checksum, is_dirty)
+                }
+            };
 
             ledger.record_rule(rule_id, &source_checksum);
             queue.push_back((rule_id, is_dirty));

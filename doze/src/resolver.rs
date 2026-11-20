@@ -543,4 +543,146 @@ mod tests {
             assert!(pos(&plan, &checksums["fourth"]) < pos(&plan, &checksums["final"]));
         }
     }
+
+    mod hinted {
+        /* Tests the Hinted mode, where the sentinel tells which Artifacts changed. */
+
+        use super::*;
+
+        // Knows the source checksum each Rule had in the last run,
+        // and keeps what the resolver records during this one.
+        struct HintLedger {
+            last_run: HashMap<String, String>,
+            recorded: Vec<(String, String)>,
+        }
+
+        impl HintLedger {
+            fn new(last_run: &[(&str, &str)]) -> Self {
+                Self {
+                    last_run: last_run
+                        .iter()
+                        .map(|(rule, src)| (rule.to_string(), src.to_string()))
+                        .collect(),
+                    recorded: Vec::new(),
+                }
+            }
+        }
+
+        impl PrimordialLedger for HintLedger {
+            fn get_last_source_checksum(&self, rule_checksum: &str) -> Option<String> {
+                self.last_run.get(rule_checksum).cloned()
+            }
+            fn was_rule_in_last_run(&self, rule_checksum: &str, source_checksum: &str) -> bool {
+                self.last_run.get(rule_checksum).is_some_and(|src| src == source_checksum)
+            }
+            fn record_rule(&mut self, rule_checksum: &str, source_checksum: &str) {
+                self.recorded
+                    .push((rule_checksum.to_string(), source_checksum.to_string()));
+            }
+            fn flush(&mut self) -> Result<(), CacheError> {
+                Ok(())
+            }
+        }
+
+        // Same tag as `add_rule` builds for an input living in `dir`.
+        fn tag(dir: &Path, name: &str) -> ArtifactTag {
+            ArtifactTag(dir.join(name).to_string_lossy().into_owned())
+        }
+
+        fn hint(tags: &[ArtifactTag]) -> ResolveMode {
+            ResolveMode::Hinted(tags.iter().cloned().collect())
+        }
+
+        #[test]
+        fn unchanged_input_is_not_hashed() {
+            let mut graph = Graph::new();
+            let registry = registry();
+            let dir = TempDir::new().unwrap();
+
+            let a = add(&mut graph, &["src"], &["out"], &registry, dir.path());
+            // Hashing a missing file fails with SourceUnreadable: if resolve()
+            // succeeds, the source was not read.
+            std::fs::remove_file(dir.path().join("src")).unwrap();
+
+            let mut ledger = HintLedger::new(&[(&a, "last")]);
+            let plan = TopologicalResolver {}
+                .resolve(hint(&[]), &graph, &mut ledger)
+                .unwrap();
+
+            assert!(plan.rules.is_empty());
+            assert_eq!(ledger.recorded, vec![(a, "last".to_string())]);
+        }
+
+        #[test]
+        fn changed_input_is_hashed() {
+            let mut graph = Graph::new();
+            let registry = registry();
+            let dir = TempDir::new().unwrap();
+
+            let a = add(&mut graph, &["src"], &["out"], &registry, dir.path());
+
+            let mut ledger = HintLedger::new(&[(&a, "last")]);
+            let plan = TopologicalResolver {}
+                .resolve(hint(&[tag(dir.path(), "src")]), &graph, &mut ledger)
+                .unwrap();
+
+            let current = graph.rules[&a].source_checksum().unwrap();
+            assert_eq!(plan.rules, vec![a.clone()]);
+            assert_eq!(ledger.recorded, vec![(a, current)]);
+        }
+
+        #[test]
+        fn changed_input_with_same_content_stays_clean() {
+            // e.g. a file saved or touched without being edited.
+            let mut graph = Graph::new();
+            let registry = registry();
+            let dir = TempDir::new().unwrap();
+
+            let a = add(&mut graph, &["src"], &["out"], &registry, dir.path());
+            let current = graph.rules[&a].source_checksum().unwrap();
+
+            let mut ledger = HintLedger::new(&[(&a, &current)]);
+            let plan = TopologicalResolver {}
+                .resolve(hint(&[tag(dir.path(), "src")]), &graph, &mut ledger)
+                .unwrap();
+
+            assert!(plan.rules.is_empty());
+        }
+
+        #[test]
+        fn rule_missing_from_ledger_is_hashed() {
+            let mut graph = Graph::new();
+            let registry = registry();
+            let dir = TempDir::new().unwrap();
+
+            let a = add(&mut graph, &["src"], &["out"], &registry, dir.path());
+
+            let mut ledger = HintLedger::new(&[]);
+            let plan = TopologicalResolver {}
+                .resolve(hint(&[]), &graph, &mut ledger)
+                .unwrap();
+
+            let current = graph.rules[&a].source_checksum().unwrap();
+            assert_eq!(plan.rules, vec![a.clone()]);
+            assert_eq!(ledger.recorded, vec![(a, current)]);
+        }
+
+        #[test]
+        fn changed_input_dirties_consumers_only() {
+            let mut graph = Graph::new();
+            let registry = registry();
+            let dir = TempDir::new().unwrap();
+
+            let a = add(&mut graph, &["src1"], &["first"], &registry, dir.path());
+            let b = add(&mut graph, &["src2"], &["second"], &registry, dir.path());
+            let c = add(&mut graph, &["first", "second"], &["final"], &registry, dir.path());
+
+            let mut ledger = HintLedger::new(&[(&a, "last_a"), (&b, "last_b")]);
+            let plan = TopologicalResolver {}
+                .resolve(hint(&[tag(dir.path(), "src2")]), &graph, &mut ledger)
+                .unwrap();
+
+            assert_eq!(plan.rules, vec![b, c]);
+        }
+    }
 }

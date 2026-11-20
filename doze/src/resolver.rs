@@ -187,6 +187,9 @@ mod tests {
 
     struct NullLedger;
     impl PrimordialLedger for NullLedger {
+        fn get_last_source_checksum(&self, _rule_checksum: &str) -> Option<String> {
+            None
+        }
         fn was_rule_in_last_run(&self, _rule_checksum: &str, _source_checksum: &str) -> bool {
             false
         }
@@ -402,6 +405,9 @@ mod tests {
         unchanged: Vec<String>,
     }
     impl PrimordialLedger for LastRunLedger {
+        fn get_last_source_checksum(&self, _rule_checksum: &str) -> Option<String> {
+            None
+        }
         fn was_rule_in_last_run(&self, rule_checksum: &str, _source_checksum: &str) -> bool {
             self.unchanged.iter().any(|id| id == rule_checksum)
         }

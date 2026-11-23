@@ -13,6 +13,7 @@ pub enum RunError {
     Cache(CacheError),
     Planning(PlanningError),
     Execute(ExecuteError),
+    Io(std::io::Error),
 }
 
 impl fmt::Display for RunError {
@@ -22,6 +23,7 @@ impl fmt::Display for RunError {
             RunError::Cache(e) => write!(f, "{e}"),
             RunError::Planning(e) => write!(f, "planning: {e}"),
             RunError::Execute(e) => write!(f, "execution: {e}"),
+            RunError::Io(e) => write!(f, "execution: {e}"),
         }
     }
 }
@@ -30,6 +32,7 @@ impl From<dozefile::Error> for RunError { fn from(e: dozefile::Error) -> Self { 
 impl From<CacheError> for RunError { fn from(e: CacheError) -> Self { RunError::Cache(e) } }
 impl From<PlanningError> for RunError { fn from(e: PlanningError) -> Self { RunError::Planning(e) } }
 impl From<ExecuteError> for RunError { fn from(e: ExecuteError) -> Self { RunError::Execute(e) } }
+impl From<std::io::Error> for RunError { fn from(e: std::io::Error) -> Self { RunError::Io(e) } }
 
 pub fn run() -> Result<(), RunError> {
     tracing::debug!("CMD run");
@@ -37,14 +40,27 @@ pub fn run() -> Result<(), RunError> {
     let resolver = TopologicalResolver {};
     let registry = Registry::with_builtins();
 
-    let dozefile = from_path(Path::new("Dozefile.yaml"))?;
+    let dozefile_path = Path::new("Dozefile.yaml");
+    let dozefile = from_path(dozefile_path)?;
     let mut graph = build_graph(dozefile, &registry)?;
 
-    let mut cache = LocalCache::new(".doze")?;
-    let plan = resolver
-        .resolve(ResolveMode::Terse, &graph, &mut cache)?;
+    // From now, use a canonicalized Path for the Sync / Commit.
+    let dozefile_path = std::fs::canonicalize(dozefile_path)?;
+    let (mode, generation) = sync(&dozefile_path, &graph);
 
+    match mode {
+        ResolveMode::Full => tracing::debug!("mode: full"),
+        ResolveMode::Hinted(_) => tracing::debug!("mode hinted"),
+        ResolveMode::Terse => tracing::debug!("mode: terse"),
+    };
+
+    let mut cache = LocalCache::new(".doze")?;
+    let plan = resolver.resolve(mode, &graph, &mut cache)?;
     let _report = execute(&plan, &mut graph, &registry, &mut cache)?;
+
+    if let Some(generation) = generation {
+        commit(&dozefile_path, generation);
+    }
 
     Ok(())
 }

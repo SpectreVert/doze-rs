@@ -29,7 +29,7 @@ impl fmt::Display for SentinelError {
     }
 }
 
-fn socket_path() -> Result<PathBuf, SentinelError> {
+pub(crate) fn socket_path() -> Result<PathBuf, SentinelError> {
     let dir = std::env::var_os("XDG_RUNTIME_DIR").ok_or(SentinelError::NoRuntimeDir)?;
     Ok(PathBuf::from(dir).join("doze").join("sentinel.sock"))
 }

@@ -8,6 +8,7 @@ use std::time;
 
 use rustix::buffer::spare_capacity;
 use rustix::event::epoll::{self, CreateFlags, EventData, EventFlags};
+use tracing::{debug, error, info};
 
 use doze::ArtifactTag;
 use doze::watch::{Changes, Watchable};
@@ -82,23 +83,29 @@ impl Sentinel {
 
         loop {
             events.clear();
-            match epoll::wait(&self.epoll_fd, spare_capacity(&mut events), None) { // Timeout is None.
-                Ok(_) => { /* _ is here the count (usize) of returned events */ }
+
+            let start_time = time::Instant::now();
+            let count = match epoll::wait(&self.epoll_fd, spare_capacity(&mut events), None) { // Timeout is None.
                 Err(rustix::io::Errno::INTR) => continue,
                 Err(e) => return Err(e.into()),
-            }
+                Ok(count) => count,
+            };
+            info!(
+                ev_count = count,
+                wait_time = ?start_time.elapsed(),
+                "received epoll event(s) from the kernel"
+            );
 
             for event in &events {
-                // `Event` is packed so we can copy instead of borrowing.
                 let token = event.data.u64();
                 let flags = event.flags;
 
-                // Special path: listener socket readable.
+                // Special path: listener (server) socket is readable.
                 if token == LISTENER_TOKEN {
                     match self.listener.accept() {
                         Ok((stream, _)) => { /* _ is here the SocketAddr of the peer. Could be useful later. */
-                            // If handle_client() returns `true`, a Shutdown of the sentinel has been requested (or is inevitable).
                             if self.handle_client(stream)? {
+                                info!("shutdown requested or inevitable");
                                 return Ok(())
                             }
                         }
@@ -108,16 +115,17 @@ impl Sentinel {
                     continue;
                 }
 
-                // The rest of the path now handles Session's watchable readable events.
+                // The rest of the path now handles Sessions' read events.
                 let Some(session) = self.sessions.get_mut(token as usize) else {
-                    /* @log(warn): epoll event for unknown session */
+                    debug!(ev_token = token, "epoll event for unknown session");
                     continue;
                 };
                 if flags.intersects(EventFlags::ERR | EventFlags::HUP) {
+                    debug!(ev_token = token, "poll error or hanghup; invalidating Session");
                     session.changes.invalidate();
                 }
-                if let Err(_e) = session.watchable.drain(&mut session.changes) {
-                    /* @log(warn): error=_e, drain failed */
+                if let Err(e) = session.watchable.drain(&mut session.changes) {
+                    error!(ev_token = token, "failed to drain Session: {e}");
                     session.changes.invalidate();
                 }
             }
@@ -126,7 +134,6 @@ impl Sentinel {
 
     fn handle_client(&mut self, stream: net::UnixStream) -> io::Result<bool> {
         // Accepted sockets are blocking.
-        // Max timeout 2 secs.
         let mut line = String::new();
         let mut reader = io::BufReader::new(&stream);
         let _ = stream.set_read_timeout(Some(time::Duration::from_secs(2)));
@@ -144,11 +151,11 @@ impl Sentinel {
         };
 
         let mut stream = &stream;
-        if let Err(_e) = serde_json::to_writer(&mut stream, &response)
+        if let Err(e) = serde_json::to_writer(&mut stream, &response)
             .map_err(io::Error::from)
             .and_then(|_| stream.write_all(b"\n"))
         {
-            // @log(warn) failed to deliver answer
+            error!("failed to deliver response: {e}");
         }
 
         Ok(shutdown)
@@ -180,7 +187,7 @@ impl Sentinel {
                 // That should enable us to support watching remote repositories (like Git).
                 let watchable = match InotifyWatch::new(root.to_path_buf()) {
                     Ok(w) => w,
-                    Err(e) => return Ok(Response::Error(format!("InotifyWatch setup failed: {e}"))),
+                    Err(e) => return Ok(Response::Error(format!("setup failed for InotifyWatch: {e}"))),
                 };
 
                 // There are no existing Sessions for that Dozefile, create one and assign it an epoll token.
@@ -192,7 +199,7 @@ impl Sentinel {
                     generation: 0,
                     changes: Changes::Unknown,
                     snapshot: None,
-                    watched: HashSet::new(), // we will update the watched set below, so we can leave this empty for now.
+                    watched: HashSet::new(), // we will update the watched set below, so we can leave it empty for now.
                 });
                 self.session_indices.insert(dozefile_path, index);
 
@@ -204,8 +211,8 @@ impl Sentinel {
         let session = &mut self.sessions[index];
 
         for tag in session.watched.difference(&requested_tags) {
-            if let Err(_e) = session.watchable.unwatch(tag) {
-                // @log: unwatch failed for Artifact. Nothing can be done until next Sync retry.
+            if let Err(e) = session.watchable.unwatch(tag) {
+                error!(tag = tag.0, "failed to unwatch Artifact: {e}");
             }
         }
         for tag in requested_tags.difference(&session.watched) {
@@ -217,7 +224,7 @@ impl Sentinel {
         session.watched = requested_tags;
 
         // We updated the watch set, but we might still have changes from the last build that were
-        // never committed by the client. Report them again to avoid losing them.
+        // never committed by the client. Report them now to avoid losing them.
         if let Some(uncommitted) = session.snapshot.take() {
             session.changes.merge(uncommitted);
         }

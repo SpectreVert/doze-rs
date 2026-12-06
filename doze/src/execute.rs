@@ -53,7 +53,7 @@ pub fn execute(
     cache: &mut dyn Cache,
 ) -> Result<ExecutionReport, ExecuteError> {
     let start_time = time::Instant::now();
-    let _span = info_span!("execute").entered();
+    let _guard = info_span!("execute").entered();
     debug!(
         graph_rules_nb = graph.rules.len(),
         planned_rules_nb = plan.rules.len(),

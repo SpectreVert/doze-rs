@@ -1,12 +1,11 @@
-use std::path::PathBuf;
+use std::path::Path;
 
 use tracing_appender::non_blocking::WorkerGuard;
 use tracing_subscriber::{
     fmt, layer::SubscriberExt, util::SubscriberInitExt, EnvFilter, Layer as _, Registry,
 };
 
-pub fn init() -> WorkerGuard {
-    let log_dir = log_dir();
+pub fn init(log_dir: &Path) -> WorkerGuard {
     std::fs::create_dir_all(&log_dir).expect("failed to create log directory");
 
     let file_appender = tracing_appender::rolling::daily(&log_dir, "doze.log");
@@ -31,8 +30,4 @@ pub fn init() -> WorkerGuard {
         .init();
 
     guard
-}
-
-fn log_dir() -> PathBuf {
-    PathBuf::from(".doze").join("logs")
 }

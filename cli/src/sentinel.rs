@@ -11,7 +11,7 @@ pub enum SentinelError {
     NoRuntimeDir,
     Executable(io::Error),
     Spawn(io::Error),
-    Connect(io::Error),
+    Connect(io::Error), // not implemented yet, error when trying to connect to sentinel to shut it down.
     Init(io::Error),
     EventLoop(io::Error),
 }
@@ -34,19 +34,6 @@ pub(crate) fn socket_path() -> Result<PathBuf, SentinelError> {
     Ok(PathBuf::from(dir).join("doze").join("sentinel.sock"))
 }
 
-pub fn serve() -> Result<(), SentinelError> {
-    tracing::debug!("CMD: sentinel serve");
-
-    let path = socket_path()?;
-    let mut sentinel = Sentinel::new(&path).map_err(SentinelError::Init)?;
-    tracing::info!("sentinel listening on {}", path.display());
-
-    sentinel.run().map_err(SentinelError::EventLoop)?;
-
-    tracing::info!("sentinel shut down");
-    Ok(())
-}
-
 pub fn start() -> Result<(), SentinelError> {
     let doze_exe = std::env::current_exe().map_err(SentinelError::Executable)?;
 
@@ -59,5 +46,18 @@ pub fn start() -> Result<(), SentinelError> {
         .spawn()
         .map_err(SentinelError::Spawn)?;
 
+    Ok(())
+}
+
+pub fn serve() -> Result<(), SentinelError> {
+    tracing::debug!("starting sentinel server");
+
+    let path = socket_path()?;
+    let mut sentinel = Sentinel::new(&path).map_err(SentinelError::Init)?;
+    tracing::info!("sentinel listening on {}", path.display());
+
+    sentinel.run().map_err(SentinelError::EventLoop)?;
+
+    tracing::info!("stopping sentinel server");
     Ok(())
 }

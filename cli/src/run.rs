@@ -35,22 +35,22 @@ impl From<ExecuteError> for RunError { fn from(e: ExecuteError) -> Self { RunErr
 impl From<std::io::Error> for RunError { fn from(e: std::io::Error) -> Self { RunError::Io(e) } }
 
 pub fn run() -> Result<(), RunError> {
-    tracing::debug!("CMD run");
+    tracing::debug!("running build");
 
     let resolver = TopologicalResolver {};
     let registry = Registry::with_builtins();
 
-    let dozefile_path = Path::new("Dozefile.yaml");
+    let dozefile_path = Path::new("Dozefile.yml");
     let dozefile = from_path(dozefile_path)?;
     let mut graph = build_graph(dozefile, &registry)?;
 
-    // From now, use a canonicalized Path for the Sync / Commit.
+    // Use a canonicalized Path for the Sync / Commit.
     let dozefile_path = std::fs::canonicalize(dozefile_path)?;
-    let (mode, generation) = sync(&dozefile_path, &graph);
 
+    let (mode, generation) = sync(&dozefile_path, &graph);
     match mode {
         ResolveMode::Full => tracing::debug!("mode: full"),
-        ResolveMode::Hinted(_) => tracing::debug!("mode hinted"),
+        ResolveMode::Hinted(_) => tracing::debug!("mode: hinted"),
         ResolveMode::Terse => tracing::debug!("mode: terse"),
     };
 
@@ -75,7 +75,6 @@ fn sync(dozefile_path: &Path, graph: &Graph) -> (ResolveMode, Option<u64>) {
 
     let tags = graph.primordial_artifacts().map(|t| t.0.clone()).collect();
     let req = Request::Sync { dozefile_path: dozefile_path.to_path_buf(), tags };
-
     match request_blocking(&socket_path, &req) {
         Ok(Response::Known { generation, changed }) => {
             let hints = changed.into_iter().map(ArtifactTag).collect();

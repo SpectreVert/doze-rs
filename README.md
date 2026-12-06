@@ -28,7 +28,7 @@ rules:
 
 Currently `doze` bundles the following procedures by default:
 
- - `copy`: copies files from one place to another.
+ - `utils:copy`: copies files from one place to another.
 
 # Roadmap
 

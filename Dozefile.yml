@@ -3,3 +3,5 @@ rules:
     inputs: [doze-cli]
     in: "./target/debug"
     outputs: [doze-cli]
+    params:
+      ordered: both

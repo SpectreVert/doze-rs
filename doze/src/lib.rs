@@ -13,4 +13,4 @@ pub use execute::{execute, ExecuteError, ExecutionReport};
 pub use graph::{AddRuleError, Graph};
 pub use procedure::{Procedure, ProcedureError, ProcedureId, ProcedureRegistration, Registry};
 pub use resolver::{Plan, PlanningError, ResolveMode, Resolver, TopologicalResolver};
-pub use rule::{Rule, RuleError};
+pub use rule::{ArtifactSelector, Rule, RuleParameters, RuleError};

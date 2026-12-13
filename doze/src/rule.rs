@@ -1,6 +1,8 @@
+use std::default;
 use std::error::Error;
 use std::fmt;
 use std::fs;
+use std::str;
 
 use md5::{Digest, Md5};
 
@@ -47,10 +49,52 @@ impl Error for RuleError {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[repr(u8)]
+pub enum ArtifactSelector {
+    #[default]
+    None,
+    Both,
+    Inputs,
+    Outputs,
+}
+
+/// Required by the `dozefile` crate to deserialize the enum into various structs.
+impl str::FromStr for ArtifactSelector {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, String> {
+        // @robustness: do we know if the fields always come in lower case?
+        match s {
+            "none" => Ok(Self::None),
+            "both" => Ok(Self::Both),
+            "inputs" => Ok(Self::Inputs),
+            "outputs" => Ok(Self::Outputs),
+            _ => Err(format!("ArtifactSelector value unknown: {s}")),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct RuleParameters {
+    /// Order Artifacts alphabetically.
+    /// This ensures that Rules declaring the same Artifacts but in different orders
+    /// are considered duplicates. Also ensures that one Rule with the same Artifacts
+    /// but in a different order is not interpreted as a different Rule.
+    /// Default: `None`
+    pub ordered: ArtifactSelector,
+
+    /// Indicates that this Rule produces no Outputs.
+    /// Default: `false` (see bool Default impl)
+    pub no_output: bool,
+}
+
 pub struct Rule {
-    pub(crate) proc_id: ProcedureId,
     pub(crate) input_tags: Vec<ArtifactTag>,
     pub(crate) output_tags: Vec<ArtifactTag>,
+    pub(crate) proc_id: ProcedureId,
+    pub(crate) params: RuleParameters,
+
     checksum: String,
 }
 
@@ -64,16 +108,22 @@ impl Rule {
     }
 
     pub(crate) fn new(
-        proc_id: ProcedureId,
         mut input_tags: Vec<ArtifactTag>,
         mut output_tags: Vec<ArtifactTag>,
+        proc_id: ProcedureId,
+        params: RuleParameters,
     ) -> Self {
-        input_tags.sort();
-        output_tags.sort();
+        if params.ordered == ArtifactSelector::Both || params.ordered == ArtifactSelector::Inputs {
+            input_tags.sort();
+        }
+        if params.ordered == ArtifactSelector::Both || params.ordered == ArtifactSelector::Outputs {
+            output_tags.sort();
+        }
         Self {
-            proc_id,
             input_tags,
             output_tags,
+            proc_id,
+            params,
             checksum: String::new(),
         }
     }
@@ -82,6 +132,7 @@ impl Rule {
         if !self.checksum.is_empty() {
             return &self.checksum;
         }
+
         let mut hasher = Md5::new();
         for tag in &self.input_tags {
             hasher.update(tag.0.as_bytes());
@@ -90,6 +141,9 @@ impl Rule {
             hasher.update(tag.0.as_bytes());
         }
         hasher.update(self.proc_id.0.as_bytes());
+
+        hasher.update([self.params.ordered as u8]);
+        hasher.update([self.params.no_output as u8]);
 
         self.checksum = hex::encode(hasher.finalize());
         &self.checksum
@@ -122,9 +176,9 @@ impl Rule {
 
         proc.exec(self).map_err(RuleError::Procedure)?;
         tracing::debug!(
-            proc_id = %self.proc_id.0,
             input_tags = ?self.input_tags,
             output_tags = ?self.output_tags,
+            proc_id = %self.proc_id.0,
             "executed Procedure on Rule",
         );
 

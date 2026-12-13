@@ -4,7 +4,7 @@ use std::path::Path;
 
 use crate::artifact::{Artifact, ArtifactTag};
 use crate::procedure::{ProcedureId, Registry};
-use crate::rule::Rule;
+use crate::rule::{Rule, RuleParameters};
 
 #[derive(Debug)]
 pub enum AddRuleError {
@@ -45,6 +45,9 @@ impl Graph {
         }
     }
 
+    /// Adds a Rule to the Graph, using the provided Rule attributes.
+    /// Enforces defaults for RuleParameters.
+    #[allow(clippy::too_many_arguments)] // @cleanliness
     pub fn add_rule(
         &mut self,
         inputs: Vec<String>,
@@ -52,6 +55,7 @@ impl Graph {
         input_dir: String,
         output_dir: String,
         proc_id: ProcedureId,
+        params: RuleParameters,
         registry: &Registry,
     ) -> Result<String, AddRuleError> {
         let _span = tracing::debug_span!("add_rule").entered();
@@ -100,7 +104,7 @@ impl Graph {
             }
         }
 
-        let mut rule = Rule::new(proc_id, input_tags, output_tags);
+        let mut rule = Rule::new(input_tags, output_tags, proc_id, params);
         let checksum = rule.checksum().to_string();
 
         if self.rules.contains_key(&checksum) {
@@ -123,9 +127,10 @@ impl Graph {
 
         tracing::debug!(
             id = checksum,
-            proc = ?rule.proc_id,
             input_tags = ?rule.input_tags,
             output_tags = ?rule.output_tags,
+            proc = ?rule.proc_id,
+            params = ?rule.params,
             "rule registered");
         self.rules.insert(checksum.clone(), rule);
         Ok(checksum)

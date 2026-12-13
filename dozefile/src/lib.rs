@@ -1,6 +1,11 @@
 pub mod yaml;
 
-use serde::Deserialize;
+use std::default::Default;
+use std::str::FromStr;
+
+use serde::{Deserialize, Deserializer};
+
+use doze::{ArtifactSelector, RuleParameters};
 
 #[derive(Debug)]
 pub enum Error {
@@ -14,17 +19,49 @@ pub struct Dozefile {
     pub rules: Vec<RuleSpec>,
 }
 
+fn deserialize_artifact_selector<'d, D>(
+    deserializer: D,
+) -> Result<ArtifactSelector, D::Error>
+where
+    D: Deserializer<'d>,
+{
+    let value = String::deserialize(deserializer)?;
+
+    ArtifactSelector::from_str(&value).map_err(serde::de::Error::custom)
+}
+
+#[derive(Default, Debug, Deserialize)]
+pub struct RuleParametersSpec {
+    #[serde(deserialize_with = "deserialize_artifact_selector")]
+    #[serde(default)]
+    pub ordered: ArtifactSelector,
+
+    #[serde(default)]
+    pub no_output: bool,
+}
+
+impl From<RuleParametersSpec> for RuleParameters {
+    fn from(value: RuleParametersSpec) -> Self {
+        Self {
+            ordered: value.ordered,
+            no_output: value.no_output,
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuleSpec {
     pub inputs: Vec<String>,
     pub outputs: Vec<String>,
 
-    #[serde(rename = "do")]
-    pub proc_id: String,
-
     #[serde(rename = "in", default)]
     pub input_dir: String,
     #[serde(rename = "out", default)]
     pub output_dir: String,
+
+    #[serde(rename = "do")]
+    pub proc_id: String,
+
+    pub params: Option<RuleParametersSpec>,
 }

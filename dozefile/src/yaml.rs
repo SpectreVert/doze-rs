@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use doze::{Graph, ProcedureId, Registry};
+use doze::{Graph, ProcedureId, Registry, RuleParameters};
 
 use crate::{Dozefile, Error};
 
@@ -26,6 +26,10 @@ pub fn build_graph(mut dozefile: Dozefile, registry: &Registry) -> Result<Graph,
                 rule_spec.input_dir,
                 rule_spec.output_dir,
                 ProcedureId(rule_spec.proc_id),
+                rule_spec
+                    .params
+                    .unwrap_or_default()
+                    .into(),
                 registry,
             )
             .unwrap();

@@ -1,4 +1,4 @@
-use std::default;
+use std::collections::HashMap;
 use std::error::Error;
 use std::fmt;
 use std::fs;
@@ -75,6 +75,9 @@ impl str::FromStr for ArtifactSelector {
     }
 }
 
+#[derive(Debug, Default)]
+pub struct RuleCustom(pub HashMap<String, String>);
+
 #[derive(Debug)]
 pub struct RuleParameters {
     /// Order Artifacts alphabetically.
@@ -94,6 +97,7 @@ pub struct Rule {
     pub(crate) output_tags: Vec<ArtifactTag>,
     pub(crate) proc_id: ProcedureId,
     pub(crate) params: RuleParameters,
+    pub(crate) custom: RuleCustom,
 
     checksum: String,
 }
@@ -112,6 +116,7 @@ impl Rule {
         mut output_tags: Vec<ArtifactTag>,
         proc_id: ProcedureId,
         params: RuleParameters,
+        custom: RuleCustom,
     ) -> Self {
         if params.ordered == ArtifactSelector::Both || params.ordered == ArtifactSelector::Inputs {
             input_tags.sort();
@@ -124,6 +129,7 @@ impl Rule {
             output_tags,
             proc_id,
             params,
+            custom,
             checksum: String::new(),
         }
     }
@@ -134,16 +140,28 @@ impl Rule {
         }
 
         let mut hasher = Md5::new();
+
+        // input and outputs Tags
+        // input_dir and output_dir are already encoded in input and output tags.
         for tag in &self.input_tags {
             hasher.update(tag.0.as_bytes());
         }
         for tag in &self.output_tags {
             hasher.update(tag.0.as_bytes());
         }
+
+        // proc_id
         hasher.update(self.proc_id.0.as_bytes());
 
+        // params
         hasher.update([self.params.ordered as u8]);
         hasher.update([self.params.no_output as u8]);
+
+        // custom
+        for (key, value) in self.custom.0.iter() {
+            hasher.update(key);
+            hasher.update(value);
+        }
 
         self.checksum = hex::encode(hasher.finalize());
         &self.checksum
@@ -176,9 +194,9 @@ impl Rule {
 
         proc.exec(self).map_err(RuleError::Procedure)?;
         tracing::debug!(
+            proc_id = %self.proc_id.0,
             input_tags = ?self.input_tags,
             output_tags = ?self.output_tags,
-            proc_id = %self.proc_id.0,
             "executed Procedure on Rule",
         );
 

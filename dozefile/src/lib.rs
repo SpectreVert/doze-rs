@@ -1,11 +1,12 @@
 pub mod yaml;
 
-use std::default::Default;
+use std::collections::HashMap;
+use std::{default::Default};
 use std::str::FromStr;
 
 use serde::{Deserialize, Deserializer};
 
-use doze::{ArtifactSelector, RuleParameters};
+use doze::{ArtifactSelector, RuleCustom, RuleParameters};
 
 #[derive(Debug)]
 pub enum Error {
@@ -17,6 +18,15 @@ pub enum Error {
 pub struct Dozefile {
     // vars: HashMap<String, String>,
     pub rules: Vec<RuleSpec>,
+}
+
+fn deserialize_custom<'de, D>(
+    deserializer: D,
+) -> Result<RuleCustom, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    HashMap::<String, String>::deserialize(deserializer).map(RuleCustom)
 }
 
 fn deserialize_artifact_selector<'d, D>(
@@ -49,6 +59,7 @@ impl From<RuleParametersSpec> for RuleParameters {
     }
 }
 
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuleSpec {
@@ -64,4 +75,8 @@ pub struct RuleSpec {
     pub proc_id: String,
 
     pub params: Option<RuleParametersSpec>,
+
+    #[serde(default)]
+    #[serde(deserialize_with = "deserialize_custom")]
+    pub custom: RuleCustom,
 }

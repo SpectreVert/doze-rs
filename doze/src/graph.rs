@@ -4,7 +4,7 @@ use std::path::Path;
 
 use crate::artifact::{Artifact, ArtifactTag};
 use crate::procedure::{ProcedureId, Registry};
-use crate::rule::{Rule, RuleParameters};
+use crate::rule::{Rule, RuleCustom, RuleParameters};
 
 #[derive(Debug)]
 pub enum AddRuleError {
@@ -56,6 +56,7 @@ impl Graph {
         output_dir: String,
         proc_id: ProcedureId,
         params: RuleParameters,
+        custom: RuleCustom,
         registry: &Registry,
     ) -> Result<String, AddRuleError> {
         let _span = tracing::debug_span!("add_rule").entered();
@@ -104,7 +105,7 @@ impl Graph {
             }
         }
 
-        let mut rule = Rule::new(input_tags, output_tags, proc_id, params);
+        let mut rule = Rule::new(input_tags, output_tags, proc_id, params, custom);
         let checksum = rule.checksum().to_string();
 
         if self.rules.contains_key(&checksum) {
@@ -131,6 +132,7 @@ impl Graph {
             output_tags = ?rule.output_tags,
             proc = ?rule.proc_id,
             params = ?rule.params,
+            custom = ?rule.custom,
             "rule registered");
         self.rules.insert(checksum.clone(), rule);
         Ok(checksum)

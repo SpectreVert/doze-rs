@@ -60,10 +60,12 @@ impl ArtifactStore for LocalCache {
             if let Some(parent) = link_path.parent() {
                 fs::create_dir_all(parent).map_err(|e| CacheError::Io(e.to_string()))?;
             }
+
             fs::copy(&tag.0, &link_path).map_err(|e| CacheError::Io(e.to_string()))?;
         }
 
         fs::rename(&tmp_dir, &outputs_dir).map_err(|e| CacheError::Io(e.to_string()))?;
+
         Ok(())
     }
 

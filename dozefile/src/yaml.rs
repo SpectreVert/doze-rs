@@ -20,7 +20,7 @@ pub fn build_graph(mut dozefile: Dozefile, registry: &Registry) -> Result<Graph,
 
     for rule_spec in dozefile.rules.drain(..) {
         graph
-            .add_rule(
+            .adopt_rule(
                 rule_spec.inputs,
                 rule_spec.outputs,
                 rule_spec.input_dir,

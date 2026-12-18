@@ -10,7 +10,7 @@ pub mod watch;
 pub use artifact::{Artifact, ArtifactTag};
 pub use cache::{ArtifactStore, CacheError, LocalCache, PrimordialLedger};
 pub use execute::{execute, ExecuteError, ExecutionReport};
-pub use graph::{AddRuleError, Graph};
+pub use graph::{Graph, RuleValidationError};
 pub use procedure::{Procedure, ProcedureError, ProcedureId, ProcedureRegistration, Registry};
 pub use resolver::{Plan, PlanningError, ResolveMode, Resolver, TopologicalResolver};
 pub use rule::{ArtifactSelector, Rule, RuleCustom, RuleParameters, RuleError};

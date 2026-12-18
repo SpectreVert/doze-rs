@@ -1,6 +1,7 @@
-use doze::{Procedure, ProcedureError, ProcedureRegistration, Rule};
 use std::fs;
 use std::path::Path;
+
+use doze::{Procedure, ProcedureError, ProcedureRegistration, Rule};
 
 pub struct Copy;
 
@@ -13,6 +14,7 @@ impl Procedure for Copy {
                 rule.output_tags().len()
             )));
         }
+
         for (input, output) in rule.input_tags().iter().zip(rule.output_tags().iter()) {
             // Ensure that the output Path exists.
             if let Some(parent) = Path::new(&output.0).parent() {
@@ -30,6 +32,7 @@ impl Procedure for Copy {
                 ))
             })?;
         }
+
         Ok(())
     }
 }

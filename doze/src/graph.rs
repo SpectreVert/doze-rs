@@ -7,7 +7,7 @@ use crate::procedure::{ProcedureId, Registry};
 use crate::rule::{Rule, RuleCustom, RuleParameters};
 
 #[derive(Debug)]
-pub enum AddRuleError {
+pub enum RuleValidationError {
     DuplicateOutput(ArtifactTag),
     DuplicateRule(String),
     NoInputs,
@@ -15,18 +15,18 @@ pub enum AddRuleError {
     ProcedureNotFound(String),
 }
 
-impl fmt::Display for AddRuleError {
+impl fmt::Display for RuleValidationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            AddRuleError::DuplicateOutput(tag) => {
+            RuleValidationError::DuplicateOutput(tag) => {
                 write!(f, "artifact ({}) was registered twice as an output", tag.0)
             }
-            AddRuleError::DuplicateRule(checksum) => {
+            RuleValidationError::DuplicateRule(checksum) => {
                 write!(f, "rule [{}] already exists with the same data", checksum)
             }
-            AddRuleError::NoInputs => write!(f, "no inputs provided"),
-            AddRuleError::NoOutputs => write!(f, "no outputs provided"),
-            AddRuleError::ProcedureNotFound(id) => write!(f, "procedure not found: {}", id),
+            RuleValidationError::NoInputs => write!(f, "no inputs provided"),
+            RuleValidationError::NoOutputs => write!(f, "no outputs provided"),
+            RuleValidationError::ProcedureNotFound(id) => write!(f, "procedure not found: {}", id),
         }
     }
 }
@@ -45,10 +45,10 @@ impl Graph {
         }
     }
 
-    /// Adds a Rule to the Graph, using the provided Rule attributes.
-    /// Enforces defaults for RuleParameters.
+    /// Adds a Rule to the Graph, after doing some sanity checks.
+    /// This function does not read the contents of the Rule fields (for example `params`).
     #[allow(clippy::too_many_arguments)] // @cleanliness
-    pub fn add_rule(
+    pub fn adopt_rule(
         &mut self,
         inputs: Vec<String>,
         outputs: Vec<String>,
@@ -58,17 +58,17 @@ impl Graph {
         params: RuleParameters,
         custom: RuleCustom,
         registry: &Registry,
-    ) -> Result<String, AddRuleError> {
-        let _span = tracing::debug_span!("add_rule").entered();
+    ) -> Result<String, RuleValidationError> {
+        let _span = tracing::debug_span!("adopt_rule").entered();
 
         if inputs.is_empty() {
-            return Err(AddRuleError::NoInputs);
+            return Err(RuleValidationError::NoInputs);
         }
         if outputs.is_empty() {
-            return Err(AddRuleError::NoOutputs);
+            return Err(RuleValidationError::NoOutputs);
         }
         if !registry.contains(&proc_id.0) {
-            return Err(AddRuleError::ProcedureNotFound(proc_id.0.clone()));
+            return Err(RuleValidationError::ProcedureNotFound(proc_id.0.clone()));
         }
 
         let input_tags: Vec<ArtifactTag> = inputs
@@ -101,7 +101,7 @@ impl Graph {
                 .and_then(|a| a.creator.as_ref())
                 .is_some()
             {
-                return Err(AddRuleError::DuplicateOutput(tag.clone()));
+                return Err(RuleValidationError::DuplicateOutput(tag.clone()));
             }
         }
 
@@ -109,7 +109,7 @@ impl Graph {
         let checksum = rule.checksum().to_string();
 
         if self.rules.contains_key(&checksum) {
-            return Err(AddRuleError::DuplicateRule(checksum));
+            return Err(RuleValidationError::DuplicateRule(checksum));
         }
 
         for tag in &rule.input_tags {

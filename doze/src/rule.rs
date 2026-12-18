@@ -111,6 +111,10 @@ impl Rule {
         &self.output_tags
     }
 
+    pub fn custom_fields(&self) -> &RuleCustom {
+        &self.custom
+    }
+
     pub(crate) fn new(
         mut input_tags: Vec<ArtifactTag>,
         mut output_tags: Vec<ArtifactTag>,

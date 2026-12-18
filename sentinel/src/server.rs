@@ -10,8 +10,8 @@ use rustix::buffer::spare_capacity;
 use rustix::event::epoll::{self, CreateFlags, EventData, EventFlags};
 use tracing::{debug, error, info};
 
-use doze::ArtifactTag;
 use doze::watch::{Changes, Watchable};
+use doze::ArtifactTag;
 
 use crate::inotify::InotifyWatch;
 use crate::protocol::{Request, Response};
@@ -74,8 +74,12 @@ impl Sentinel {
             EventFlags::IN,
         )?;
 
-
-        Ok(Self { epoll_fd, listener, sessions: Vec::new(), session_indices: HashMap::new() })
+        Ok(Self {
+            epoll_fd,
+            listener,
+            sessions: Vec::new(),
+            session_indices: HashMap::new(),
+        })
     }
 
     pub fn run(&mut self) -> io::Result<()> {
@@ -85,7 +89,8 @@ impl Sentinel {
             events.clear();
 
             let start_time = time::Instant::now();
-            let count = match epoll::wait(&self.epoll_fd, spare_capacity(&mut events), None) { // Timeout is None.
+            let count = match epoll::wait(&self.epoll_fd, spare_capacity(&mut events), None) {
+                // Timeout is None.
                 Err(rustix::io::Errno::INTR) => continue,
                 Err(e) => return Err(e.into()),
                 Ok(count) => count,
@@ -103,10 +108,11 @@ impl Sentinel {
                 // Special path: listener (server) socket is readable.
                 if token == LISTENER_TOKEN {
                     match self.listener.accept() {
-                        Ok((stream, _)) => { /* _ is here the SocketAddr of the peer. Could be useful later. */
+                        Ok((stream, _)) => {
+                            /* _ is here the SocketAddr of the peer. Could be useful later. */
                             if self.handle_client(stream)? {
                                 info!("shutdown requested or inevitable");
-                                return Ok(())
+                                return Ok(());
                             }
                         }
                         Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
@@ -121,7 +127,10 @@ impl Sentinel {
                     continue;
                 };
                 if flags.intersects(EventFlags::ERR | EventFlags::HUP) {
-                    debug!(ev_token = token, "poll error or hanghup; invalidating Session");
+                    debug!(
+                        ev_token = token,
+                        "poll error or hanghup; invalidating Session"
+                    );
                     session.changes.invalidate();
                 }
                 if let Err(e) = session.watchable.drain(&mut session.changes) {
@@ -144,8 +153,14 @@ impl Sentinel {
             Ok(0) => (Response::Error("empty request".into()), false),
             Ok(_) => match serde_json::from_str::<Request>(&line) {
                 Err(e) => (Response::Error(format!("malformed request: {e}")), false),
-                Ok(Request::Sync { dozefile_path, tags }) => (self.sync(dozefile_path, tags)?, false),
-                Ok(Request::Commit { dozefile_path, generation }) => (self.commit(&dozefile_path, generation), false),
+                Ok(Request::Sync {
+                    dozefile_path,
+                    tags,
+                }) => (self.sync(dozefile_path, tags)?, false),
+                Ok(Request::Commit {
+                    dozefile_path,
+                    generation,
+                }) => (self.commit(&dozefile_path, generation), false),
                 Ok(Request::Shutdown) => (Response::Ok, true),
             },
         };
@@ -170,7 +185,10 @@ impl Sentinel {
 
         // Mandatory as per protocol.
         if !dozefile_path.is_absolute() {
-            return Ok(Response::Error(format!("Dozefile is not absolute: {}", dozefile_path.display())));
+            return Ok(Response::Error(format!(
+                "Dozefile is not absolute: {}",
+                dozefile_path.display()
+            )));
         }
 
         // Find the index of the current session, if it exists. Otherwise initialize one.
@@ -178,7 +196,10 @@ impl Sentinel {
             Some(&index) => index,
             None => {
                 let Some(root) = dozefile_path.parent() else {
-                    return Ok(Response::Error(format!("Dozefile has no parent directory: {}", dozefile_path.display())));
+                    return Ok(Response::Error(format!(
+                        "Dozefile has no parent directory: {}",
+                        dozefile_path.display()
+                    )));
                 };
                 // @extend For now we hardcode the one kind of Watchable we have, Inotify.
                 // In the future, we of course want to support customizing which Watchable is used on a per-Artifact basis.
@@ -187,12 +208,21 @@ impl Sentinel {
                 // That should enable us to support watching remote repositories (like Git).
                 let watchable = match InotifyWatch::new(root.to_path_buf()) {
                     Ok(w) => w,
-                    Err(e) => return Ok(Response::Error(format!("setup failed for InotifyWatch: {e}"))),
+                    Err(e) => {
+                        return Ok(Response::Error(format!(
+                            "setup failed for InotifyWatch: {e}"
+                        )))
+                    }
                 };
 
                 // There are no existing Sessions for that Dozefile, create one and assign it an epoll token.
                 let index = self.sessions.len();
-                epoll::add(&self.epoll_fd, watchable.as_fd(), EventData::new_u64(index as u64), EventFlags::IN)?;
+                epoll::add(
+                    &self.epoll_fd,
+                    watchable.as_fd(),
+                    EventData::new_u64(index as u64),
+                    EventFlags::IN,
+                )?;
 
                 self.sessions.push(Session {
                     watchable: Box::new(watchable),
@@ -218,7 +248,12 @@ impl Sentinel {
         for tag in requested_tags.difference(&session.watched) {
             match session.watchable.watch(tag.clone()) {
                 Ok(()) => session.changes.mark(tag.clone()), // Watch on a new Artifact, report it as changed.
-                Err(e) => return Ok(Response::Error(format!("InotifyWatch failed to register Artifact {}: {e}", tag.0))),
+                Err(e) => {
+                    return Ok(Response::Error(format!(
+                        "InotifyWatch failed to register Artifact {}: {e}",
+                        tag.0
+                    )))
+                }
             }
         }
         session.watched = requested_tags;
@@ -240,7 +275,9 @@ impl Sentinel {
                 generation: session.generation,
                 changed: set.iter().map(|tag| tag.0.clone()).collect(),
             },
-            Changes::Unknown => Response::Unknown { generation: session.generation },
+            Changes::Unknown => Response::Unknown {
+                generation: session.generation,
+            },
         };
         session.snapshot = Some(taken_changes);
 
@@ -251,16 +288,23 @@ impl Sentinel {
     /// When there aren't any Session errors, we can drop snapshot as we are guaranteed that the build went through.
     fn commit(&mut self, dozefile_path: &Path, generation: u64) -> Response {
         let Some(&index) = self.session_indices.get(dozefile_path) else {
-            return Response::Error(format!("Commit requested for unknown Dozefile: {}", dozefile_path.display()));
+            return Response::Error(format!(
+                "Commit requested for unknown Dozefile: {}",
+                dozefile_path.display()
+            ));
         };
         let session = &mut self.sessions[index];
 
         if session.snapshot.is_none() {
-            return Response::Error(format!("Commit requested without a pending Sync, generation {generation}"));
+            return Response::Error(format!(
+                "Commit requested without a pending Sync, generation {generation}"
+            ));
         }
         if generation != session.generation {
             return Response::Error(format!(
-                "Stale Commit requested: {generation} requested, {} is the current generation", session.generation));
+                "Stale Commit requested: {generation} requested, {} is the current generation",
+                session.generation
+            ));
         }
 
         session.snapshot = None;

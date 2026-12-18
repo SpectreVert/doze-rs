@@ -1,16 +1,16 @@
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
-use std::mem::MaybeUninit;
 use std::io;
+use std::mem::MaybeUninit;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
+use rustix::fs::inotify::{self, CreateFlags, ReadFlags, Reader, WatchFlags};
 use rustix::io::Errno;
-use rustix::fs::inotify::{self, CreateFlags, Reader, ReadFlags, WatchFlags};
 
-use doze::ArtifactTag;
 use doze::watch::{Changes, Watchable};
+use doze::ArtifactTag;
 
 /// Watches the parent directory of a set of Artifacts from a single Dozefile.
 pub struct InotifyWatch {
@@ -27,7 +27,11 @@ pub struct InotifyWatch {
 impl InotifyWatch {
     pub fn new(root: PathBuf) -> io::Result<Self> {
         let fd = inotify::init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC)?;
-        Ok(Self { fd, root, watches: HashMap::new() })
+        Ok(Self {
+            fd,
+            root,
+            watches: HashMap::new(),
+        })
     }
 
     const FLAGS: WatchFlags = WatchFlags::ATTRIB
@@ -61,7 +65,12 @@ impl Watchable for InotifyWatch {
             };
 
             let flags = entry.events();
-            if flags.intersects(ReadFlags::DELETE_SELF | ReadFlags::MOVE_SELF | ReadFlags::QUEUE_OVERFLOW | ReadFlags::UNMOUNT) {
+            if flags.intersects(
+                ReadFlags::DELETE_SELF
+                    | ReadFlags::MOVE_SELF
+                    | ReadFlags::QUEUE_OVERFLOW
+                    | ReadFlags::UNMOUNT,
+            ) {
                 // The set is invalidated. This is how the sentinel returns Unknown.
                 out.invalidate();
                 continue;
@@ -72,8 +81,12 @@ impl Watchable for InotifyWatch {
                 continue;
             }
 
-            let Some(names) = self.watches.get(&entry.wd())  else { continue; };
-            let Some(name) = entry.file_name() else { continue; };
+            let Some(names) = self.watches.get(&entry.wd()) else {
+                continue;
+            };
+            let Some(name) = entry.file_name() else {
+                continue;
+            };
             if let Some(tag) = names.get(OsStr::from_bytes(name.to_bytes())) {
                 out.mark(tag.clone());
             }
@@ -84,11 +97,17 @@ impl Watchable for InotifyWatch {
         let full_path = self.root.join(&tag.0);
         let dir = full_path.parent().unwrap_or(Path::new("."));
         let name = full_path.file_name().ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidInput, format!("tag has no file name: {}", tag.0))
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("tag has no file name: {}", tag.0),
+            )
         })?;
 
         let wd = inotify::add_watch(&self.fd, dir, Self::FLAGS)?;
-        self.watches.entry(wd).or_default().insert(name.to_owned(), tag);
+        self.watches
+            .entry(wd)
+            .or_default()
+            .insert(name.to_owned(), tag);
 
         Ok(())
     }
@@ -103,10 +122,13 @@ impl Watchable for InotifyWatch {
             .find(|(_, names)| names.values().any(|t| t == tag))
             .map(|(wd, _)| *wd)
         else {
-            return Ok(())
+            return Ok(());
         };
 
-        let names = self.watches.get_mut(&wd).expect("inotify: watch descriptor found above");
+        let names = self
+            .watches
+            .get_mut(&wd)
+            .expect("inotify: watch descriptor found above");
         names.retain(|_, t| t != tag);
 
         // If this was the last Artifact watched in that directory, release the kernel watch too.

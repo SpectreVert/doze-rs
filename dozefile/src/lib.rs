@@ -1,7 +1,7 @@
 pub mod yaml;
 
 use std::collections::HashMap;
-use std::{default::Default};
+use std::default::Default;
 use std::str::FromStr;
 
 use serde::{Deserialize, Deserializer};
@@ -20,18 +20,14 @@ pub struct Dozefile {
     pub rules: Vec<RuleSpec>,
 }
 
-fn deserialize_custom<'de, D>(
-    deserializer: D,
-) -> Result<RuleCustom, D::Error>
+fn deserialize_custom<'de, D>(deserializer: D) -> Result<RuleCustom, D::Error>
 where
     D: Deserializer<'de>,
 {
     HashMap::<String, String>::deserialize(deserializer).map(RuleCustom)
 }
 
-fn deserialize_artifact_selector<'d, D>(
-    deserializer: D,
-) -> Result<ArtifactSelector, D::Error>
+fn deserialize_artifact_selector<'d, D>(deserializer: D) -> Result<ArtifactSelector, D::Error>
 where
     D: Deserializer<'d>,
 {
@@ -58,7 +54,6 @@ impl From<RuleParametersSpec> for RuleParameters {
         }
     }
 }
-
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

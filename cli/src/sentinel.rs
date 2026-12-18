@@ -4,7 +4,7 @@ use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-use ::sentinel::server::Sentinel;
+use sentinel::server::Sentinel;
 
 #[derive(Debug)]
 pub enum SentinelError {

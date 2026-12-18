@@ -2,9 +2,9 @@ mod log;
 mod run;
 mod sentinel;
 
+use std::fmt;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::fmt;
 
 use clap::{Parser, Subcommand};
 use tracing_appender::non_blocking::WorkerGuard;
@@ -27,8 +27,16 @@ impl fmt::Display for Error {
     }
 }
 
-impl From<RunError> for Error { fn from(e: RunError) -> Self { Error::Run(e) } }
-impl From<SentinelError> for Error { fn from(e: SentinelError) -> Self { Error::Sentinel(e) } }
+impl From<RunError> for Error {
+    fn from(e: RunError) -> Self {
+        Error::Run(e)
+    }
+}
+impl From<SentinelError> for Error {
+    fn from(e: SentinelError) -> Self {
+        Error::Sentinel(e)
+    }
+}
 
 #[derive(Parser)]
 #[command(version, about, long_about = None)]
@@ -68,9 +76,15 @@ fn init_log(command: &DozeCmd) -> WorkerGuard {
 fn dispatch(command: &DozeCmd) -> Result<(), Error> {
     match command {
         DozeCmd::Run => run::run()?,
-        DozeCmd::Sentinel { command: SentinelCmd::Start } => sentinel::start()?,
-        DozeCmd::Sentinel { command: SentinelCmd::Stop } => todo!() /* sentinel::stop()?, */,
-        DozeCmd::Sentinel { command: SentinelCmd::Serve } => sentinel::serve()?,
+        DozeCmd::Sentinel {
+            command: SentinelCmd::Start,
+        } => sentinel::start()?,
+        DozeCmd::Sentinel {
+            command: SentinelCmd::Stop,
+        } => todo!(), /* sentinel::stop()?, */
+        DozeCmd::Sentinel {
+            command: SentinelCmd::Serve,
+        } => sentinel::serve()?,
     }
 
     Ok(())

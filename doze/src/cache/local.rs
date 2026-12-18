@@ -135,7 +135,8 @@ impl PrimordialLedger for LocalCache {
             .ok()?
             .filter_map(Result::ok)
             .find_map(|entry| {
-                entry.file_name()
+                entry
+                    .file_name()
                     .to_str()?
                     .strip_prefix(&prefix)
                     .map(str::to_owned)

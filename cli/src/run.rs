@@ -1,7 +1,10 @@
 use std::fmt;
 use std::path::Path;
 
-use doze::{ArtifactTag, CacheError, ExecuteError, Graph, LocalCache, PlanningError, Registry, ResolveMode, Resolver, TopologicalResolver, execute};
+use doze::{
+    execute, ArtifactTag, CacheError, ExecuteError, Graph, LocalCache, PlanningError, Registry,
+    ResolveMode, Resolver, TopologicalResolver,
+};
 use doze_procedures_utils as _;
 use dozefile::yaml::{build_graph, from_path};
 use sentinel::client::request_blocking;
@@ -28,11 +31,31 @@ impl fmt::Display for RunError {
     }
 }
 
-impl From<dozefile::Error> for RunError { fn from(e: dozefile::Error) -> Self { RunError::Dozefile(e) } }
-impl From<CacheError> for RunError { fn from(e: CacheError) -> Self { RunError::Cache(e) } }
-impl From<PlanningError> for RunError { fn from(e: PlanningError) -> Self { RunError::Planning(e) } }
-impl From<ExecuteError> for RunError { fn from(e: ExecuteError) -> Self { RunError::Execute(e) } }
-impl From<std::io::Error> for RunError { fn from(e: std::io::Error) -> Self { RunError::Io(e) } }
+impl From<dozefile::Error> for RunError {
+    fn from(e: dozefile::Error) -> Self {
+        RunError::Dozefile(e)
+    }
+}
+impl From<CacheError> for RunError {
+    fn from(e: CacheError) -> Self {
+        RunError::Cache(e)
+    }
+}
+impl From<PlanningError> for RunError {
+    fn from(e: PlanningError) -> Self {
+        RunError::Planning(e)
+    }
+}
+impl From<ExecuteError> for RunError {
+    fn from(e: ExecuteError) -> Self {
+        RunError::Execute(e)
+    }
+}
+impl From<std::io::Error> for RunError {
+    fn from(e: std::io::Error) -> Self {
+        RunError::Io(e)
+    }
+}
 
 pub fn run() -> Result<(), RunError> {
     tracing::debug!("running build");
@@ -74,9 +97,15 @@ fn sync(dozefile_path: &Path, graph: &Graph) -> (ResolveMode, Option<u64>) {
     };
 
     let tags = graph.primordial_artifacts().map(|t| t.0.clone()).collect();
-    let req = Request::Sync { dozefile_path: dozefile_path.to_path_buf(), tags };
+    let req = Request::Sync {
+        dozefile_path: dozefile_path.to_path_buf(),
+        tags,
+    };
     match request_blocking(&socket_path, &req) {
-        Ok(Response::Known { generation, changed }) => {
+        Ok(Response::Known {
+            generation,
+            changed,
+        }) => {
             let hints = changed.into_iter().map(ArtifactTag).collect();
             (ResolveMode::Hinted(hints), Some(generation))
         }
@@ -100,9 +129,14 @@ fn sync(dozefile_path: &Path, graph: &Graph) -> (ResolveMode, Option<u64>) {
 /// Must only be called after the ledger is flushed. A failure is logged, the sentinel
 /// keeps the snapshot and reports it again on the next Sync.
 fn commit(dozefile_path: &Path, generation: u64) {
-    let Ok(socket_path) = crate::sentinel::socket_path() else { return };
+    let Ok(socket_path) = crate::sentinel::socket_path() else {
+        return;
+    };
 
-    let req = Request::Commit { dozefile_path: dozefile_path.to_path_buf(), generation };
+    let req = Request::Commit {
+        dozefile_path: dozefile_path.to_path_buf(),
+        generation,
+    };
     match request_blocking(&socket_path, &req) {
         Ok(Response::Ok) => {}
         Ok(Response::Error(e)) => tracing::warn!("sentinel refused Commit: {e}"),

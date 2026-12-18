@@ -11,11 +11,17 @@ pub enum Request {
     /// changed since the last Commit.
     /// `dozefile_path` is absolute, ArtifactTags are relative to its parent
     /// directory, similarly to how the Graph holds them.
-    Sync { dozefile_path: PathBuf, tags: Vec<String> },
+    Sync {
+        dozefile_path: PathBuf,
+        tags: Vec<String>,
+    },
     /// Request sent at the end of a build, after the ledger has been flushed.
     /// Orders the sentinel to consider the set of changes indicated by `generation`
     /// as processed.
-    Commit { dozefile_path: PathBuf, generation: u64 },
+    Commit {
+        dozefile_path: PathBuf,
+        generation: u64,
+    },
     /// Clients requests an orderly shutdown of the sentinel.
     Shutdown,
 }
@@ -27,7 +33,10 @@ pub enum Response {
     /// `generation` is a counter kept by the sentinel of the number of change sets it reported.
     /// `changed` is the set of changes associated with this `generation`.
     /// ArtifactTag are exchanged as Strings.
-    Known { generation: u64, changed: Vec<String> },
+    Known {
+        generation: u64,
+        changed: Vec<String>,
+    },
     /// Response to Sync request; if the sentinel cannot vouch for the changes set and the client
     /// must re-process all Artifacts, e.g: new session, overflow, restart, etc.
     Unknown { generation: u64 },

@@ -5,7 +5,7 @@ use std::time;
 
 use tracing::{debug, error, info_span};
 
-use crate::{ ArtifactTag, Graph, PrimordialLedger, RuleError};
+use crate::{ArtifactTag, Graph, PrimordialLedger, RuleError};
 
 pub struct Plan {
     // The IDs of the Rules that are planned.
@@ -111,7 +111,9 @@ impl Resolver for TopologicalResolver {
             // With a hint, a primordial Rule whose inputs didn't change reuses the checksum of the last recorded run,
             // instead of hashing its sources again.
             let reused_checksum = match &mode {
-                ResolveMode::Hinted(changed) if !rule.input_tags.iter().any(|tag| changed.contains(tag)) => {
+                ResolveMode::Hinted(changed)
+                    if !rule.input_tags.iter().any(|tag| changed.contains(tag)) =>
+                {
                     ledger.get_last_source_checksum(rule_id)
                 }
                 _ => None,
@@ -573,7 +575,9 @@ mod tests {
                 self.last_run.get(rule_checksum).cloned()
             }
             fn was_rule_in_last_run(&self, rule_checksum: &str, source_checksum: &str) -> bool {
-                self.last_run.get(rule_checksum).is_some_and(|src| src == source_checksum)
+                self.last_run
+                    .get(rule_checksum)
+                    .is_some_and(|src| src == source_checksum)
             }
             fn record_rule(&mut self, rule_checksum: &str, source_checksum: &str) {
                 self.recorded
@@ -675,7 +679,13 @@ mod tests {
 
             let a = add(&mut graph, &["src1"], &["first"], &registry, dir.path());
             let b = add(&mut graph, &["src2"], &["second"], &registry, dir.path());
-            let c = add(&mut graph, &["first", "second"], &["final"], &registry, dir.path());
+            let c = add(
+                &mut graph,
+                &["first", "second"],
+                &["final"],
+                &registry,
+                dir.path(),
+            );
 
             let mut ledger = HintLedger::new(&[(&a, "last_a"), (&b, "last_b")]);
             let plan = TopologicalResolver {}

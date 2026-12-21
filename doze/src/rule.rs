@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
 use std::fs;
@@ -76,7 +76,7 @@ impl str::FromStr for ArtifactSelector {
 }
 
 #[derive(Debug, Default)]
-pub struct RuleCustom(pub HashMap<String, String>);
+pub struct RuleCustom(pub BTreeMap<String, String>);
 
 #[derive(Debug)]
 pub struct RuleParameters {

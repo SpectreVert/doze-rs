@@ -1,6 +1,6 @@
 pub mod yaml;
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::default::Default;
 use std::str::FromStr;
 
@@ -24,7 +24,7 @@ fn deserialize_custom<'de, D>(deserializer: D) -> Result<RuleCustom, D::Error>
 where
     D: Deserializer<'de>,
 {
-    HashMap::<String, String>::deserialize(deserializer).map(RuleCustom)
+    BTreeMap::<String, String>::deserialize(deserializer).map(RuleCustom)
 }
 
 fn deserialize_artifact_selector<'d, D>(deserializer: D) -> Result<ArtifactSelector, D::Error>
